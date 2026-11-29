@@ -60,7 +60,7 @@ func freeTargets(ctx context.Context, c *Config) []*aiTarget {
 		}
 	}
 	for _, l := range detectLocalAI(ctx, false) {
-		if !freeAvailable("local:" + l.ID) || len(l.Models) == 0 {
+		if !freeAvailable("local:"+l.ID) || len(l.Models) == 0 {
 			continue
 		}
 		model := l.Models[0]
