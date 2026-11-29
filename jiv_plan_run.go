@@ -47,6 +47,7 @@ func startPlan(p *Plan) {
 		}
 	})
 	if start {
+		rememberPlan(p)
 		go runPlan(p)
 	}
 }
@@ -59,6 +60,7 @@ func runPlan(p *Plan) {
 				p.cancel()
 			}
 		})
+		rememberPlan(p)
 		// A confirmation can arrive just before the previous runner exits.
 		// Recheck the state under startPlan's lock instead of losing the wakeup.
 		startPlan(p)
