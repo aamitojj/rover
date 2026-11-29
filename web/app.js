@@ -353,6 +353,24 @@ function cloudServerForm(el) {
 }
 
 function obEngine(el) {
+  el.innerHTML = `<div class="card"><h2>Choose your hosting engine</h2><p class="muted">Choose the engine that matches your website. Nothing is installed until you confirm.</p><div class="grid2"><button class="choice" id="pickNginx"><span><b>Nginx Direct</b><span class="muted small">Static websites, low memory, no Docker or Coolify.</span></span></button><button class="choice" id="pickCoolify"><span><b>Coolify</b><span class="muted small">Advanced apps, containers and databases.</span></span></button></div><div class="row"><a class="btn sm" href="#/thispc">Host on this PC instead</a><a class="btn sm" href="#/integrations">Connect other cloud services</a></div><div id="engineDetails"></div></div>`;
+  $("#pickCoolify").onclick = () => obCoolifyEngine($("#engineDetails"));
+  $("#pickNginx").onclick = () => {
+    $("#engineDetails").innerHTML = `<p>Rover installs or reuses Nginx on the active SSH server. Review any existing hosting before continuing.</p><button class="primary" id="nginxGo">Set up Nginx</button><div id="nginxJob"></div>`;
+    $("#nginxGo").onclick = (e) => busy(e.target, async () => {
+      const r = await api("GET", "/api/hosting/accounts");
+      const active = (r.servers || []).find(s => s.active);
+      if (!active || !active.connected) { toast("Connect and activate a server first", "warn"); return; }
+      if (active.projects || active.engine) { toast("Existing hosting detected. Use a separate test server; no engine was changed.", "warn"); return; }
+      if (!await confirmBox("Set up Nginx Direct?", `<p>Install or reuse Nginx on ${esc(active.label)}. This changes server configuration.</p>`, "Set up Nginx")) return;
+      const j = await api("POST", `/api/servers/${encodeURIComponent(active.id)}/engine`, {engine: "nginx"});
+      const result = await jobPanel(j.job, $("#nginxJob"), {title: "Setting up Nginx", doneTitle: "Nginx setup finished"});
+      if (!result.error) { await refreshOverview(); go("#/dashboard"); }
+    });
+  };
+}
+
+function obCoolifyEngine(el) {
   el.innerHTML = `<div class="card"><h2>Set up hosting on ${esc(ov.server_ip)}</h2>
     <p>Rover installs <a href="https://coolify.io" target="_blank" rel="noopener">Coolify</a> (free, open source) with its official installer, creates the admin login and an API token, and connects to it. No copy and paste needed. Takes about 5&ndash;10 minutes.</p>
     <div class="field"><label for="eMail">Your e-mail <span class="muted">(admin login for the Coolify dashboard; optional)</span></label><input id="eMail" type="email" value="${esc(ov.admin_email || "")}"></div>
