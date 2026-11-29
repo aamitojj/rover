@@ -79,3 +79,19 @@ func TestFreeFallbackCancelled(t *testing.T) {
 		t.Fatal("cancelled request reported success")
 	}
 }
+
+func TestFreeOllamaRejectsCloudModels(t *testing.T) {
+	models := []freeOllamaModel{
+		{Name: "large:cloud", Size: 1},
+		{Name: "alias", Size: 1, RemoteHost: "https://ollama.com"},
+		{Name: "remote", Size: 1, RemoteModel: "example"},
+		{Name: "missing", Size: 0},
+	}
+	if got := chooseFreeOllama(models); got != "" {
+		t.Fatalf("remote model selected: %s", got)
+	}
+	models = append(models, freeOllamaModel{Name: "qwen2.5-coder:3b", Size: 1})
+	if got := chooseFreeOllama(models); got != "qwen2.5-coder:3b" {
+		t.Fatalf("local model not selected: %s", got)
+	}
+}
