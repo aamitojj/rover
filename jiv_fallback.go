@@ -102,10 +102,17 @@ func freeStream(ctx context.Context, targets []*aiTarget, build func(*aiTarget) 
 			return "", nil, false
 		}
 		if err != nil || (full.Len() == 0 && len(calls) == 0) {
+			limited := false
+			var ae *AIError
+			if errors.As(err, &ae) {
+				limited = ae.Kind == "quota" || ae.Kind == "rate"
+			}
+			recordAIUsage(t.ConnID, false, limited)
 			freePause(t.ConnID, err)
 			send(map[string]any{"t": "note", "v": t.Label + " unavailable; switching to the next eligible free model."})
 			continue
 		}
+		recordAIUsage(t.ConnID, true, false)
 		mode := "local"
 		if t.Cloud {
 			mode = "cloud"
