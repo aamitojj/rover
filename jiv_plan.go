@@ -49,6 +49,8 @@ type PlanStep struct {
 	Diag    *Diagnosis     `json:"diagnosis,omitempty"`
 	Added   bool           `json:"added,omitempty"` // added by Jiv while running (e.g. a retry after a fix)
 	Started string         `json:"started,omitempty"`
+	Progress *int          `json:"progress,omitempty"` // actual underlying job progress, nil if unknown
+	Stage string           `json:"stage,omitempty"`
 }
 
 type PlanFix struct {
@@ -790,6 +792,16 @@ func (p *Plan) snapshot() map[string]any {
 	bs, _ := json.Marshal(p)
 	var out map[string]any
 	_ = json.Unmarshal(bs, &out)
+	completed, skipped, progress := 0, 0, 0
+	for _, st := range p.Steps {
+		switch st.State {
+		case "done": completed++; progress += 100
+		case "skipped": skipped++
+		case "running": if st.Progress != nil { progress += min(99, max(0, *st.Progress)) }
+		}
+	}
+	out["completed_steps"], out["skipped_steps"] = completed, skipped
+	if len(p.Steps) > 0 { out["progress"] = progress / len(p.Steps) }
 	return out
 }
 
@@ -927,6 +939,7 @@ func registerPlanRoutes(mux *http.ServeMux) {
 			for _, st := range p.Steps {
 				if st.State == "failed" || st.State == "waiting" {
 					st.State, st.Error, st.Fix, ok = "pending", "", nil, true
+					st.Progress, st.Stage = nil, ""
 					break
 				}
 			}
