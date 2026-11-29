@@ -895,6 +895,7 @@ func registerPlanRoutes(mux *http.ServeMux) {
 				return
 			}
 			code, out := fn(p, req)
+			rememberPlan(p)
 			if out == nil {
 				out = map[string]any{}
 			}
