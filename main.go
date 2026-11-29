@@ -305,6 +305,7 @@ func routes() http.Handler {
 	registerV07Routes(mux)
 	registerGuideRoutes(mux)
 	registerPlanRoutes(mux)
+	registerCommandCenterRoutes(mux)
 	registerPackRoutes(mux)
 	registerThisPCRoutes(mux)
 	mux.HandleFunc("POST /api/server", apiSaveServer)
