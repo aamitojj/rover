@@ -1,0 +1,112 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Only explicitly free OpenRouter model IDs may be routed automatically.
+// Gemini and Groq keys do not establish whether the account is billable.
+func freeCloudModel(provider, model string) bool {
+	return provider == "openrouter" && strings.HasSuffix(model, ":free") && len(model) > len(":free")
+}
+
+var freeCooldown = struct {
+	sync.Mutex
+	until map[string]time.Time
+}{until: map[string]time.Time{}}
+
+func freeAvailable(key string) bool {
+	freeCooldown.Lock()
+	defer freeCooldown.Unlock()
+	return !time.Now().Before(freeCooldown.until[key])
+}
+
+func freePause(key string, err error) bool {
+	var ae *AIError
+	if !errors.As(err, &ae) {
+		return false
+	}
+	var delay time.Duration
+	switch ae.Kind {
+	case "quota":
+		delay = 24 * time.Hour
+	case "rate":
+		delay = 5 * time.Minute
+	case "overloaded", "network":
+		delay = time.Minute
+	case "auth", "bad_request":
+		delay = 10 * time.Minute
+	default:
+		return false
+	}
+	freeCooldown.Lock()
+	freeCooldown.until[key] = time.Now().Add(delay)
+	freeCooldown.Unlock()
+	return true
+}
+
+func freeTargets(ctx context.Context, c *Config) []*aiTarget {
+	var out []*aiTarget
+	if cn := c.AIConns["openrouter"]; cn != nil && cn.Consent && freeCloudModel("openrouter", cn.Model) && freeAvailable("openrouter") {
+		if t, err := resolveTarget(ctx, "openrouter", cn.Model); err == nil {
+			out = append(out, t)
+		}
+	}
+	for _, l := range detectLocalAI(ctx, false) {
+		if !freeAvailable("local:" + l.ID) || len(l.Models) == 0 {
+			continue
+		}
+		model := l.Models[0]
+		for _, m := range l.Models {
+			if m == "qwen2.5-coder:3b" {
+				model = m
+				break
+			}
+		}
+		if t, err := resolveTarget(ctx, "local:"+l.ID, model); err == nil {
+			t.ConnID = "local:" + l.ID
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// Buffer each attempt: a failed response never emits stale tool proposals
+// or mixes two different providers' partial answers.
+func freeStream(ctx context.Context, targets []*aiTarget, build func(*aiTarget) ChatRequest, send func(map[string]any)) (string, []ToolCall, bool) {
+	for _, t := range targets {
+		if ctx.Err() != nil {
+			break
+		}
+		send(map[string]any{"t": "status", "v": "Trying " + t.Label + " (free-only routing)"})
+		attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
+		var full strings.Builder
+		var calls []ToolCall
+		err := t.Adapter.Stream(attempt, build(t), func(ev StreamEvent) {
+			if full.Len() < 128000 {
+				full.WriteString(ev.Text)
+			}
+			if ev.Tool != nil && len(calls) < 20 {
+				calls = append(calls, *ev.Tool)
+			}
+		})
+		cancel()
+		if err != nil || (full.Len() == 0 && len(calls) == 0) {
+			freePause(t.ConnID, err)
+			send(map[string]any{"t": "note", "v": t.Label + " unavailable; switching to the next eligible free model."})
+			continue
+		}
+		mode := "local"
+		if t.Cloud {
+			mode = "cloud"
+		}
+		send(map[string]any{"t": "start", "mode": mode, "label": t.Label, "model": t.Model})
+		send(map[string]any{"t": "text", "v": full.String()})
+		return full.String(), calls, true
+	}
+	return "", nil, false
+}
