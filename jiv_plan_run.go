@@ -47,17 +47,29 @@ func startPlan(p *Plan) {
 		}
 	})
 	if start {
+		rememberPlan(p)
 		go runPlan(p)
 	}
 }
 
 func runPlan(p *Plan) {
-	defer planUpdate(func() { p.running = false })
+	defer func() {
+		planUpdate(func() {
+			p.running = false
+			if p.cancel != nil {
+				p.cancel()
+			}
+		})
+		rememberPlan(p)
+		// A confirmation can arrive just before the previous runner exits.
+		// Recheck the state under startPlan's lock instead of losing the wakeup.
+		startPlan(p)
+	}()
 	for {
 		var st *PlanStep
 		done := true
 		planUpdate(func() {
-			if p.State == "cancelled" {
+			if p.State != "running" {
 				return
 			}
 			for _, s := range p.Steps {
@@ -502,7 +514,7 @@ func stepDNS(ctx context.Context, p *Plan, st *PlanStep, c *Config, s *Site) (st
 	})
 	res, err := stepWaitDNS(ctx, st, s, planWaitDNS)
 	planUpdate(func() {
-		if st.State == "waiting" {
+		if p.State == "waiting" && st.State == "waiting" {
 			st.State = "running"
 			p.State = "running"
 		}

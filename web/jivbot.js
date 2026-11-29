@@ -51,16 +51,22 @@
   function refresh() {
     const full=jiv.classList.contains("full"), open=jiv.classList.contains("open");
     bot.hidden=full; bot.setAttribute("aria-expanded",String(open&&!full));
-    const p=chat.slice().reverse().map(m=>m.plan).find(p=>p&&["running","waiting","failed"].includes(p.state));
+    let p;
+    for (let i = chat.length - 1; i >= 0; i--) {
+      const candidate = chat[i].plan;
+      if (candidate && ["running","waiting","failed"].includes(candidate.state)) { p = candidate; break; }
+    }
+    const before = status.textContent;
     if(p) {
       const pct=Number.isFinite(p.progress)?p.progress:Math.floor(100*p.steps.filter(s=>s.state==="done").length/Math.max(1,p.steps.length));
       status.textContent=p.state==="failed"?"Needs help":p.steps.some(s=>s.state==="needs_confirm")?"Confirm "+pct+"%":(p.state==="waiting"?"Waiting ":"Working ")+pct+"%";
     } else status.textContent=chatAbort?"Thinking…":"Jiv";
-    place();
+    if (before !== status.textContent || !bot.style.left) place();
   }
   window.jivBotRefresh=refresh;
   new MutationObserver(refresh).observe(jiv,{attributes:true,attributeFilter:["class"]});
   window.addEventListener("resize",place);
-  setInterval(refresh,1000);
+  setInterval(() => { if (!document.hidden) refresh(); },1500);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
   refresh();
 })();

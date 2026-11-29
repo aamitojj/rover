@@ -56,6 +56,7 @@ func newJob(kind string, fn func(j *Job) error) *Job {
 	jobsMu.Lock()
 	jobs[j.ID] = j
 	jobsMu.Unlock()
+	rememberTask(taskSummary{j.ID, j.Kind, "running", -1, j.started})
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -196,7 +197,13 @@ func (j *Job) finish(err error) {
 	} else {
 		j.lines = append(j.lines, fmt.Sprintf("Finished in %s.", time.Since(j.started).Round(time.Second)))
 	}
+	state := "done"
+	if err != nil {
+		state = "failed"
+	}
+	row := taskSummary{j.ID, j.Kind, state, j.progress, j.started}
 	j.mu.Unlock()
+	rememberTask(row)
 }
 
 func (j *Job) snapshot(from int) map[string]any {

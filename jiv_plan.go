@@ -772,7 +772,7 @@ func storePlan(p *Plan) {
 	planMu.Lock()
 	defer planMu.Unlock()
 	for id, x := range plans {
-		if time.Since(x.Created) > 12*time.Hour {
+		if !x.running && x.State != "running" && x.State != "waiting" && time.Since(x.Created) > 12*time.Hour {
 			delete(plans, id)
 		}
 	}
@@ -895,6 +895,7 @@ func registerPlanRoutes(mux *http.ServeMux) {
 				return
 			}
 			code, out := fn(p, req)
+			rememberPlan(p)
 			if out == nil {
 				out = map[string]any{}
 			}
@@ -926,7 +927,7 @@ func registerPlanRoutes(mux *http.ServeMux) {
 		}
 		ok := false
 		planUpdate(func() {
-			if n >= 1 && n <= len(p.Steps) {
+			if p.State == "waiting" && n >= 1 && n <= len(p.Steps) {
 				st := p.Steps[n-1]
 				if req.Confirmed && st.State == "needs_confirm" && st.Token != "" && req.Token == st.Token {
 					st.Token, st.State, ok = "", "confirmed", true
@@ -944,6 +945,9 @@ func registerPlanRoutes(mux *http.ServeMux) {
 	act("retry", func(p *Plan, req planReq) (int, map[string]any) {
 		ok := false
 		planUpdate(func() {
+			if p.running || (p.State != "failed" && p.State != "waiting") {
+				return
+			}
 			for _, st := range p.Steps {
 				if st.State == "failed" || st.State == "waiting" {
 					st.State, st.Error, st.Fix, ok = "pending", "", nil, true
@@ -964,6 +968,9 @@ func registerPlanRoutes(mux *http.ServeMux) {
 	act("skip", func(p *Plan, req planReq) (int, map[string]any) {
 		ok := false
 		planUpdate(func() {
+			if p.State != "failed" && p.State != "waiting" {
+				return
+			}
 			for _, st := range p.Steps {
 				if st.State == "failed" || st.State == "needs_confirm" || st.State == "waiting" {
 					st.State, st.Token, ok = "skipped", "", true

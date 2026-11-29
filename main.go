@@ -63,6 +63,7 @@ func main() {
 	if err := loadConfig(); err != nil {
 		log.Printf("warning: could not read config: %v", err)
 	}
+	initTaskHistory()
 	if welcomeRename {
 		notify("info", "", "Dilreet is now called Rover. Your projects, settings and servers came along; nothing changes on your servers.")
 	}
@@ -305,6 +306,7 @@ func routes() http.Handler {
 	registerV07Routes(mux)
 	registerGuideRoutes(mux)
 	registerPlanRoutes(mux)
+	registerCommandCenterRoutes(mux)
 	registerPackRoutes(mux)
 	registerThisPCRoutes(mux)
 	mux.HandleFunc("POST /api/server", apiSaveServer)

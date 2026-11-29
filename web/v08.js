@@ -298,18 +298,22 @@ async function plan8Poll(id) {
   if (P8[id]) return;
   P8[id] = true;
   try {
+    let failures = 0;
     for (let n = 0; n < 4000; n++) {
       let r;
       try { r = await api("GET", `/api/jiv/plans/${id}`); } catch (e) {
-        if (e.status === 404 || /expired/.test(e.message)) { for (const m of chat) if (m.plan && m.plan.id === id && !["done", "cancelled"].includes(m.plan.state)) { m.plan.state = "expired"; plan8Set(m.plan); } }
-        return;
+        if (e.status === 404 || /expired/.test(e.message)) { for (const m of chat) if (m.plan && m.plan.id === id && !["done", "cancelled"].includes(m.plan.state)) { m.plan.state = "expired"; plan8Set(m.plan); } return; }
+        failures++;
+        await new Promise(res => setTimeout(res, Math.min(30000, 1500 * 2 ** Math.min(failures, 5))));
+        continue;
       }
+      failures = 0;
       plan8Set(r.plan);
       if (!["running", "waiting"].includes(r.plan.state) || r.plan.steps.some(s => s.state === "needs_confirm")) {
         if (r.plan.state === "done") { saveHistory(); loadSites && loadSites().catch(() => {}); }
         return;
       }
-      await new Promise(res => setTimeout(res, r.plan.state === "waiting" ? 3000 : 1200));
+      await new Promise(res => setTimeout(res, document.hidden ? 10000 : r.plan.state === "waiting" ? 3000 : 1500));
     }
   } finally { delete P8[id]; }
 }

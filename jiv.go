@@ -213,7 +213,19 @@ func apiJivAsk(w http.ResponseWriter, r *http.Request) {
 	// Decide the writer early so the UI can show it.
 	tctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	t, mode, terr := pickTarget(tctx, &c, req)
+	freeMode := req.Target == "free-auto"
+	var eligible []*aiTarget
+	var t *aiTarget
+	var terr error
+	mode := "builtin"
+	if freeMode {
+		eligible = freeTargets(tctx, &c)
+		if len(eligible) > 0 {
+			t = eligible[0]
+		}
+	} else {
+		t, mode, terr = pickTarget(tctx, &c, req)
+	}
 	var ae *AIError
 	if errors.As(terr, &ae) && ae.Kind == "consent" && t != nil {
 		send(map[string]any{"t": "start", "mode": "builtin", "label": "Jiv (built-in, offline)", "lang": lang})
@@ -234,14 +246,37 @@ func apiJivAsk(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{"t": "note", "v": jt("brainwait", lang)})
 	}
 
-	if t != nil && terr == nil && providerPlanRequested(q) && !(t.Cloud && c.AINoContext) {
-		send(map[string]any{"t": "status", "v": "Preparing and validating a task plan…"})
-		if p, err := selectedProviderPlan(tctx, &c, t, q, req.Site); err == nil {
-			send(map[string]any{"t": "text", "v": "Review this plan. Changes require your approval."})
-			send(map[string]any{"t": "plan", "plan": p.snapshot()})
-			return
+	if t != nil && terr == nil && providerPlanRequested(q) {
+		candidates := []*aiTarget{t}
+		if freeMode {
+			candidates = eligible
 		}
-		send(map[string]any{"t": "note", "v": "The selected model could not prepare a validated plan. Trying Rover's existing planner."})
+		send(map[string]any{"t": "status", "v": "Preparing and validating a task plan…"})
+		for _, candidate := range candidates {
+			if tctx.Err() != nil {
+				return
+			}
+			if candidate.Cloud && c.AINoContext {
+				continue
+			}
+			p, err := selectedProviderPlan(tctx, &c, candidate, q, req.Site)
+			if err == nil {
+				if freeMode {
+					mode := "local"
+					if candidate.Cloud {
+						mode = "cloud"
+					}
+					send(map[string]any{"t": "start", "mode": mode, "label": candidate.Label, "model": candidate.Model})
+				}
+				send(map[string]any{"t": "text", "v": "Review this plan. Changes require your approval."})
+				send(map[string]any{"t": "plan", "plan": p.snapshot()})
+				return
+			}
+			if freeMode {
+				freePause(candidate.ConnID, err)
+			}
+		}
+		send(map[string]any{"t": "note", "v": "No selected model prepared a validated plan. Trying Rover's existing planner."})
 	}
 
 	// 0. Walkthroughs ("show me how") and multi-step plans ("do it for me").
@@ -322,6 +357,9 @@ func apiJivAsk(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Built-in answer.
 	if t == nil {
+		if freeMode {
+			send(map[string]any{"t": "note", "v": "No eligible free model is available. Using built-in answers; no paid provider was selected."})
+		}
 		builtinAnswer(send, hits, lang, in)
 		return
 	}
@@ -332,32 +370,52 @@ func apiJivAsk(w http.ResponseWriter, r *http.Request) {
 		msgs = msgs[len(msgs)-12:]
 	}
 	msgs = append(msgs, ChatMsg{Role: "user", Content: q})
-	if t.Cloud {
-		for i := range msgs {
-			msgs[i].Content = redact(msgs[i].Content, false)
+	build := func(target *aiTarget) ChatRequest {
+		history := append([]ChatMsg(nil), msgs...)
+		if target.Cloud {
+			for i := range history {
+				history[i].Content = redact(history[i].Content, true)
+			}
 		}
-	}
-	creq := ChatRequest{Model: t.Model, System: buildJivSystem(&c, hits, diag, lang, req.About, t.Cloud), Messages: msgs}
-	if t.Native {
-		creq.Tools = aiTools
-	} else {
-		var names []string
-		for _, a := range aiTools {
-			names = append(names, a.Name+" ("+a.Description+")")
+		creq := ChatRequest{Model: target.Model, System: buildJivSystem(&c, hits, diag, lang, req.About, target.Cloud), Messages: history}
+		if target.Native {
+			creq.Tools = aiTools
+		} else {
+			var names []string
+			for _, a := range aiTools {
+				names = append(names, a.Name+" ("+a.Description+")")
+			}
+			creq.System += fmt.Sprintf(aiTextProtocol, strings.Join(names, "; "))
 		}
-		creq.System += fmt.Sprintf(aiTextProtocol, strings.Join(names, "; "))
+		return creq
 	}
 	var full strings.Builder
 	var calls []ToolCall
-	err := t.Adapter.Stream(tctx, creq, func(ev StreamEvent) {
-		if ev.Text != "" {
-			full.WriteString(ev.Text)
-			send(map[string]any{"t": "text", "v": ev.Text})
+	var err error
+	if freeMode {
+		answer, proposed, ok := freeStream(tctx, eligible, build, send)
+		if !ok {
+			send(map[string]any{"t": "note", "v": "All eligible free models are unavailable. No paid model was tried."})
+			if diag != nil {
+				send(map[string]any{"t": "text", "v": diagText(diag, lang)})
+			} else {
+				builtinAnswer(send, hits, lang, in)
+			}
+			return
 		}
-		if ev.Tool != nil {
-			calls = append(calls, *ev.Tool)
-		}
-	})
+		full.WriteString(answer)
+		calls = proposed
+	} else {
+		err = t.Adapter.Stream(tctx, build(t), func(ev StreamEvent) {
+			if ev.Text != "" {
+				full.WriteString(ev.Text)
+				send(map[string]any{"t": "text", "v": ev.Text})
+			}
+			if ev.Tool != nil {
+				calls = append(calls, *ev.Tool)
+			}
+		})
+	}
 	if err != nil {
 		if full.Len() == 0 { // fall back to the built-in answer
 			if !errors.As(err, &ae) {
