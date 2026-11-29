@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -59,23 +61,58 @@ func freeTargets(ctx context.Context, c *Config) []*aiTarget {
 			}
 		}
 	}
-	for _, l := range detectLocalAI(ctx, false) {
-		if !freeAvailable("local:"+l.ID) || len(l.Models) == 0 {
-			continue
-		}
-		model := l.Models[0]
-		for _, m := range l.Models {
-			if m == "qwen2.5-coder:3b" {
-				model = m
-				break
-			}
-		}
-		if t, err := resolveTarget(ctx, "local:"+l.ID, model); err == nil {
-			t.ConnID = "local:" + l.ID
-			out = append(out, t)
+	if freeAvailable("local:ollama") {
+		if model := installedFreeOllama(ctx); model != "" {
+			out = append(out, &aiTarget{
+				Label: "Ollama", Company: "this PC", Model: model, ConnID: "local:ollama",
+				Adapter: &openAIAdapter{name: "Ollama", base: "http://127.0.0.1:11434/v1"},
+			})
 		}
 	}
 	return out
+}
+
+// A localhost API is not proof of local inference. Ollama also exposes cloud
+// models on its local API; only use installed, non-remote entries in strict mode.
+type freeOllamaModel struct {
+	Name        string `json:"name"`
+	Size        int64  `json:"size"`
+	RemoteHost  string `json:"remote_host"`
+	RemoteModel string `json:"remote_model"`
+}
+
+func chooseFreeOllama(models []freeOllamaModel) string {
+	best := ""
+	for _, m := range models {
+		name := strings.ToLower(m.Name)
+		if m.Size <= 0 || m.RemoteHost != "" || m.RemoteModel != "" || strings.Contains(name, "cloud") || m.Name == "" {
+			continue
+		}
+		if m.Name == "qwen2.5-coder:3b" {
+			return m.Name
+		}
+		if best == "" {
+			best = m.Name
+		}
+	}
+	return best
+}
+
+func installedFreeOllama(ctx context.Context) string {
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	r, err := aiDo(probe, "Ollama", "GET", "http://127.0.0.1:11434/api/tags", nil, nil)
+	if err != nil {
+		return ""
+	}
+	defer r.Body.Close()
+	var data struct {
+		Models []freeOllamaModel `json:"models"`
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&data) != nil {
+		return ""
+	}
+	return chooseFreeOllama(data.Models)
 }
 
 // Buffer each attempt: a failed response never emits stale tool proposals
