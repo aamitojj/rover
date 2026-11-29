@@ -77,6 +77,7 @@ func registerCommandCenterRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{
 			"tasks":                  commandTasks(),
+			"ai_usage":               aiUsageSnapshot(),
 			"servers":                len(c.Servers),
 			"integrations":           len(c.Integrations),
 			"ssh_connected":          sshS.connected(),
