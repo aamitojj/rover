@@ -54,6 +54,9 @@ func liveState(status string) string {
 
 func appStatuses(c *Config) (map[string]CApp, string) {
 	status := map[string]CApp{}
+	if dashboardEngine(c) == "Nginx Direct" || dashboardEngine(c) == "Local PC" {
+		return status, "site health checks required"
+	}
 	if c.ServerIP == "" {
 		return status, "no server yet"
 	}
@@ -92,6 +95,19 @@ func lastDeployOf(c *Config, s *Site) *DeployRecord {
 	return ix.Deploys[0]
 }
 
+func dashboardEngine(c *Config) string {
+	if p := findServer(c, c.ActiveServer); p != nil && p.Engine == "lite" {
+		return "Nginx Direct"
+	}
+	if c.CoolifyToken != "" {
+		return "Coolify"
+	}
+	if thisPCOn(c) {
+		return "Local PC"
+	}
+	return ""
+}
+
 func setupChecklist(c *Config) []SetupItem {
 	anyDomain, httpsOn := false, false
 	for _, s := range c.Sites {
@@ -104,13 +120,13 @@ func setupChecklist(c *Config) []SetupItem {
 	}
 	b := backupSettings(c)
 	return []SetupItem{
-		{ID: "server", Title: "Connect your server", Text: "Your server (VPS) is the computer on the internet that shows your websites.", Done: c.ServerIP != "", Href: "#/setup"},
-		{ID: "hosting", Title: "Install the hosting tools", Text: "Rover installs Coolify on the server for you. It runs your sites.", Done: c.CoolifyToken != "", Href: "#/setup"},
+		{ID: "server", Title: "Connect your server", Text: "Your server (VPS) is the computer on the internet that shows your websites.", Done: c.ServerIP != "" || thisPCOn(c), Href: "#/hosting"},
+		{ID: "hosting", Title: "Choose your hosting engine", Text: firstNonEmpty(dashboardEngine(c), "Choose Nginx Direct for static sites, Coolify for advanced apps, or host on this PC."), Done: dashboardEngine(c) != "", Href: "#/setup"},
 		{ID: "project", Title: "Put your first website online", Text: "Drag a folder in, or start from a ready-made template.", Done: len(c.Sites) > 0, Href: "#/new"},
 		{ID: "domain", Title: "Use your own web address", Text: "Connect a name like myshop.in instead of the free test address.", Done: anyDomain, Href: "#/domains", Optional: true},
-		{ID: "https", Title: "Secure padlock (HTTPS)", Text: "Turns on by itself after your web address works. Nothing to do.", Done: httpsOn, Href: "#/domains", Optional: true},
+		{ID: "https", Title: "Secure padlock (HTTPS)", Text: "Check DNS and configure HTTPS using your selected hosting engine.", Done: httpsOn, Href: "#/domains", Optional: true},
 		{ID: "backup", Title: "Turn on automatic backups", Text: "Keeps a copy of all your sites in a folder you choose.", Done: b.Every != "off", Href: "#/settings/backups"},
-		{ID: "ai", Title: "Give Jiv its offline brain (optional)", Text: "Jiv already answers offline. The free offline brain (runs on this PC) lets it understand any question.", Done: len(c.AIConns) > 0 || (c.Jiv != nil && c.Jiv.Model != ""), Href: "#/settings/jiv", Optional: true},
+		{ID: "ai", Title: "Connect Jiv to an AI model", Text: "Use Ollama, the built-in offline brain, or an optional cloud AI provider.", Done: c.AIDefault != "" || len(c.AIConns) > 0 || (c.Jiv != nil && c.Jiv.Model != ""), Href: "#/jiv", Optional: true},
 	}
 }
 
@@ -119,7 +135,7 @@ func attentionItems(c *Config, status map[string]CApp, apiErr string, health map
 	if c.ServerIP != "" && !connected {
 		out = append(out, Attention{Level: "warn", Title: "Not connected to your server", Text: "Rover cannot reach your server right now, so deploys and restarts will wait.", Fix: &Fix{Label: "Connect", Kind: "reconnect"}})
 	}
-	if c.ServerIP != "" && apiErr != "" && apiErr != "no server yet" {
+	if dashboardEngine(c) == "Coolify" && c.ServerIP != "" && apiErr != "" && apiErr != "no server yet" {
 		out = append(out, Attention{Level: "warn", Title: "Hosting tools are not answering", Text: "Coolify did not reply: " + apiErr, Fix: &Fix{Label: "Open server settings", Kind: "href", Href: "#/settings/server"}})
 	}
 	warn := sslWarnDays(c)
@@ -197,9 +213,9 @@ func registerDashboardRoutes(mux *http.ServeMux) {
 			switch {
 			case s.LastDeploy == "":
 				counts["not_deployed"]++
-			case liveState(st) == "live":
+			case health[s.Slug].OK || liveState(st) == "live":
 				counts["live"]++
-			case liveState(st) == "down":
+			case liveState(st) == "down" || (health[s.Slug].URL != "" && !health[s.Slug].OK):
 				counts["down"]++
 			}
 			if s.DomainLive {
@@ -227,6 +243,7 @@ func registerDashboardRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{
 			"counts": counts, "attention": items, "recent": rec, "pinned": pinned,
 			"checklist": setupChecklist(&c), "setup_hidden": c.SetupHidden, "api_error": apiErr,
+			"hosting_engine": dashboardEngine(&c), "server_count": len(c.Servers), "integration_count": len(c.Integrations),
 			"connected": sshS.connected(), "server_ip": c.ServerIP, "health": health, "backup": backupSettings(&c),
 		})
 	})

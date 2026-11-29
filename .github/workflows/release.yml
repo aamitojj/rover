@@ -4,6 +4,9 @@ name: Release
 # creates the tag v0.8.1 and publishes the GitHub Release that every
 # Rover copy picks up through "Check for updates".
 on:
+  push:
+    branches: [main]
+    paths: [".github/release-request.json"]
   workflow_dispatch:
     inputs:
       version:
@@ -22,12 +25,52 @@ on:
         default: ""
 permissions:
   contents: write
+concurrency:
+  group: rover-release
+  cancel-in-progress: false
 jobs:
   check:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.request.outputs.version }}
+      prerelease: ${{ steps.request.outputs.prerelease }}
+      notes: ${{ steps.request.outputs.notes }}
+      publish: ${{ steps.request.outputs.publish }}
     steps:
+      - uses: actions/checkout@v4
+      - name: Read authorised release request
+        id: request
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_NOTES: ${{ inputs.notes }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == push ]]; then
+            v=$(jq -er '.version | strings' .github/release-request.json)
+            pre=$(jq -r '.prerelease // false' .github/release-request.json)
+            notes=$(jq -r '.notes // ""' .github/release-request.json)
+          else
+            v="$INPUT_VERSION"; pre="${INPUT_PRERELEASE:-false}"; notes="$INPUT_NOTES"
+          fi
+          v="${v#v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]
+          [[ "$pre" == true || "$pre" == false ]]
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/tags/v$v")
+          if [[ "$status" == 200 && "$EVENT" == push ]]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$status" == 404 ]] || { echo "::error::Tag exists or GitHub lookup failed ($status)"; exit 1; }
+          printf 'version=%s\nprerelease=%s\npublish=true\n' "$v" "$pre" >> "$GITHUB_OUTPUT"
+          delimiter=$(openssl rand -hex 16)
+          printf 'notes<<%s\n%s\n%s\n' "$delimiter" "$notes" "$delimiter" >> "$GITHUB_OUTPUT"
       - name: Check the version
-        env: { VER: "${{ inputs.version }}", GH_TOKEN: "${{ github.token }}" }
+        if: steps.request.outputs.publish == 'true'
+        env: { VER: "${{ steps.request.outputs.version }}", GH_TOKEN: "${{ github.token }}" }
         run: |
           v="${VER#v}"
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Use a version like 0.6.1 or 0.8.0-beta.1 (got '$VER')"; exit 1; }
@@ -35,9 +78,10 @@ jobs:
           echo "Releasing v$v"
   build:
     needs: check
+    if: needs.check.outputs.publish == 'true'
     uses: ./.github/workflows/build.yml
     with:
-      version: ${{ inputs.version }}
-      prerelease: ${{ inputs.prerelease }}
-      notes: ${{ inputs.notes }}
+      version: ${{ needs.check.outputs.version }}
+      prerelease: ${{ needs.check.outputs.prerelease == 'true' }}
+      notes: ${{ needs.check.outputs.notes }}
     secrets: inherit

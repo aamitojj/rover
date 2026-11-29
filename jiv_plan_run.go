@@ -117,7 +117,9 @@ func runPlan(p *Plan) {
 			}
 			st.State, st.Result = "done", res
 		})
-		if p.State == "failed" || p.State == "cancelled" {
+		stop := false
+		planUpdate(func() { stop = p.State == "failed" || p.State == "cancelled" })
+		if stop {
 			return
 		}
 	}
@@ -175,7 +177,14 @@ func awaitJob(ctx context.Context, st *PlanStep, out map[string]any) error {
 		j.mu.Lock()
 		lines := append([]string(nil), j.lines...)
 		done, jerr := j.done, j.err
+		pct, stage := j.progress, j.stage
 		j.mu.Unlock()
+		planUpdate(func() {
+			st.Stage = stage
+			if pct >= 0 {
+				st.Progress = &pct
+			}
+		})
 		for ; seen < len(lines); seen++ {
 			st.logf("%s", lines[seen])
 		}
