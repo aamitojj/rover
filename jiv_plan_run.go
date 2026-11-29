@@ -52,12 +52,22 @@ func startPlan(p *Plan) {
 }
 
 func runPlan(p *Plan) {
-	defer planUpdate(func() { p.running = false })
+	defer func() {
+		planUpdate(func() {
+			p.running = false
+			if p.cancel != nil {
+				p.cancel()
+			}
+		})
+		// A confirmation can arrive just before the previous runner exits.
+		// Recheck the state under startPlan's lock instead of losing the wakeup.
+		startPlan(p)
+	}()
 	for {
 		var st *PlanStep
 		done := true
 		planUpdate(func() {
-			if p.State == "cancelled" {
+			if p.State != "running" {
 				return
 			}
 			for _, s := range p.Steps {
