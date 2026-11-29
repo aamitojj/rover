@@ -967,7 +967,7 @@ func registerPlanRoutes(mux *http.ServeMux) {
 	act("skip", func(p *Plan, req planReq) (int, map[string]any) {
 		ok := false
 		planUpdate(func() {
-			if p.running || (p.State != "failed" && p.State != "waiting") {
+			if p.State != "failed" && p.State != "waiting" {
 				return
 			}
 			for _, st := range p.Steps {
