@@ -48,18 +48,16 @@ async function runFix(a, btn) {
 
 // ---------- dashboard ----------
 route(/^\/dashboard$/, async () => {
-  await refreshOverview();
-  await loadOrg();
   const v = view();
   v.innerHTML = `<div class="head"><h1>Dashboard</h1><span class="grow"></span><a class="btn primary" href="#/new">+ Add new project</a></div><div class="muted">Loading&hellip;</div>`;
   let d;
-  try { d = await api("GET", "/api/dashboard"); } catch (e) { v.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
+  try { [d] = await Promise.all([api("GET", "/api/dashboard"), refreshOverview(), loadOrg()]); } catch (e) { v.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
   const c = d.counts || {};
   const required = (d.checklist || []).filter(x => !x.optional);
   const done = required.filter(x => x.done).length, all = required.length;
   const showList = !d.setup_hidden && (d.checklist || []).some(x => !x.done);
   const lvl = { fail: "bad", warn: "warn", info: "info" };
-  v.innerHTML = `<div class="head"><div><h1 style="margin:0">Dashboard</h1><p class="muted" style="margin:4px 0 0">Manage your hosting, projects, cloud services and AI in one place.</p></div><span class="grow"></span><a class="btn" href="#/new/template">Start from a template</a><a class="btn primary" href="#/new">+ Add new project</a></div>
+  v.innerHTML = `<div class="head"><div><h1 style="margin:0">Dashboard</h1><p class="muted" style="margin:4px 0 0">Manage your hosting, projects, cloud services and AI in one place.</p></div><span class="grow"></span><a class="btn" href="#/command-center">Command Centre</a><a class="btn" href="#/new/template">Start from a template</a><a class="btn primary" href="#/new">+ Add new project</a></div>
     <div class="stats">
       <a class="stat" href="#/projects"><b>${c.total || 0}</b><span>Projects</span></a>
       <a class="stat ok" href="#/projects?status=live"><b>${c.live || 0}</b><span>Online</span></a>
