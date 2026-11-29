@@ -76,16 +76,16 @@ func registerCommandCenterRoutes(mux *http.ServeMux) {
 			}
 		}
 		writeJSON(w, 200, map[string]any{
-			"tasks": commandTasks(),
-			"servers": len(c.Servers),
-			"integrations": len(c.Integrations),
-			"ssh_connected": sshS.connected(),
-			"engine": dashboardEngine(&c),
-			"domains": domains,
-			"tls_not_confirmed": tlsMissing,
-			"backup_enabled": backupSettings(&c).Every != "off",
+			"tasks":                  commandTasks(),
+			"servers":                len(c.Servers),
+			"integrations":           len(c.Integrations),
+			"ssh_connected":          sshS.connected(),
+			"engine":                 dashboardEngine(&c),
+			"domains":                domains,
+			"tls_not_confirmed":      tlsMissing,
+			"backup_enabled":         backupSettings(&c).Every != "off",
 			"cloud_context_disabled": c.AINoContext,
-			"version": Version,
+			"version":                Version,
 		})
 	})
 }
