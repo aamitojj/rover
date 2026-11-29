@@ -53,7 +53,10 @@ func freeTargets(ctx context.Context, c *Config) []*aiTarget {
 	var out []*aiTarget
 	if cn := c.AIConns["openrouter"]; cn != nil && cn.Consent && freeCloudModel("openrouter", cn.Model) && freeAvailable("openrouter") {
 		if t, err := resolveTarget(ctx, "openrouter", cn.Model); err == nil {
-			out = append(out, t)
+			if adapter, ok := t.Adapter.(*openAIAdapter); ok {
+				adapter.freeOnly = true
+				out = append(out, t)
+			}
 		}
 	}
 	for _, l := range detectLocalAI(ctx, false) {
@@ -87,7 +90,7 @@ func freeStream(ctx context.Context, targets []*aiTarget, build func(*aiTarget) 
 		var full strings.Builder
 		var calls []ToolCall
 		err := t.Adapter.Stream(attempt, build(t), func(ev StreamEvent) {
-			if full.Len() < 128000 {
+			if len(ev.Text) <= 128000-full.Len() {
 				full.WriteString(ev.Text)
 			}
 			if ev.Tool != nil && len(calls) < 20 {
@@ -95,6 +98,9 @@ func freeStream(ctx context.Context, targets []*aiTarget, build func(*aiTarget) 
 			}
 		})
 		cancel()
+		if ctx.Err() != nil {
+			return "", nil, false
+		}
 		if err != nil || (full.Len() == 0 && len(calls) == 0) {
 			freePause(t.ConnID, err)
 			send(map[string]any{"t": "note", "v": t.Label + " unavailable; switching to the next eligible free model."})
