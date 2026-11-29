@@ -1,7 +1,9 @@
 "use strict";
+let ccGeneration = 0;
 route(/^\/command-center$/, async () => {
+  const generation = ++ccGeneration;
   const v = view();
-  const current = () => location.hash === "#/command-center";
+  const current = () => generation === ccGeneration && location.hash === "#/command-center";
   v.innerHTML = '<div class="head"><h1>Command Centre</h1></div><p class="muted" role="status">Loading local workspace…</p>';
   let running = false;
   const refresh = async () => {
@@ -25,4 +27,4 @@ route(/^\/command-center$/, async () => {
     } finally { running = false; }
   };
   await refresh();
-}, "dashboard");
+}, "command-center");
