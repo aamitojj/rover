@@ -334,7 +334,7 @@ async function jivSuggest() {
 window.addEventListener("hashchange", () => { if (!chatAbort) jivSuggest(); });
 
 targets = function () {
-  const out = [{ v: "auto|", label: "Jiv · automatic (offline first)", cloud: false }, { v: "builtin|", label: "Jiv · built-in answers only", cloud: false }];
+  const out = [{ v: "auto|", label: "Jiv · automatic (offline first)", cloud: false }, { v: "free-auto|", label: "Jiv · free-only automatic fallback", cloud: true, company: "approved free OpenRouter model or local AI" }, { v: "builtin|", label: "Jiv · built-in answers only", cloud: false }];
   if (aiInfo && aiInfo.brain) out.splice(1, 0, { v: "brain|", label: "Jiv · offline brain (" + aiInfo.brain + ")", cloud: false });
   if (!aiInfo) return out;
   (aiInfo.local || []).forEach(l => (l.models && l.models.length ? l.models : [""]).forEach(m => out.push({ v: `local:${l.id}|${m}`, label: `${l.name}${m ? " · " + m : ""}`, cloud: false })));
@@ -357,7 +357,7 @@ fillModels = function () {
   sel.innerHTML = ts.map(t => `<option value="${esc(t.v)}">${esc(t.label)}</option>`).join("");
   const saved = jivPrefs().target;
   sel.value = saved && ts.find(t => t.v === saved) ? saved : "auto|";
-  const where = () => { const t = curTarget(); $("#cWhere").innerHTML = t && t.cloud ? `<span class="badge warn">sent to ${esc(t.company)}</span>` : `<span class="badge ok">offline · on this PC</span>`; };
+  const where = () => { const t = curTarget(); if (t && t.v === "free-auto|") { $("#cWhere").textContent = "Free-only: approved :free OpenRouter → local AI → built-in"; return; } $("#cWhere").innerHTML = t && t.cloud ? `<span class="badge warn">sent to ${esc(t.company)}</span>` : `<span class="badge ok">offline · on this PC</span>`; };
   sel.onchange = () => { where(); store("jivPrefs", Object.assign(jivPrefs(), { target: sel.value })); };
   where();
   if (!chat.length) jivSuggest();
