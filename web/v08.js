@@ -242,11 +242,15 @@ const P8 = {};
 const stIcon = { pending: "&#9675;", running: '<span class="spin"></span>', needs_confirm: "&#9888;", waiting: "&#8987;", done: "&#10004;", failed: "&#10006;", skipped: "&#8631;", confirmed: "&#9675;" };
 function planEl(p) {
   const running = p.state === "running" || p.state === "waiting";
+  const percent = Number.isFinite(p.progress) ? Math.max(0, Math.min(100, p.progress)) : Math.floor(100 * p.steps.filter(s => s.state === "done").length / Math.max(1, p.steps.length));
+  const skipped = p.steps.filter(s => s.state === "skipped").length;
   const el = h(`<div class="plan8 card flat" data-id="${esc(p.id)}" role="group" aria-label="Jiv's plan">
     <div class="row nowrap"><span class="aic" aria-hidden="true">&#9776;</span><div class="grow"><b>${p.auto ? "Checking" : "Plan"}: ${esc(p.goal)}</b><div class="small muted">${p.steps.length} steps &middot; ${p.source === "model" ? "planned by the offline brain, checked by Rover" : "built-in plan"}${p.state === "done" ? " &middot; finished" : p.state === "cancelled" ? " &middot; cancelled" : p.state === "expired" ? " &middot; expired" : ""}</div></div></div>
+    <div class="row small"><b>${percent}% completed</b><span class="grow"></span><span class="muted">${p.steps.filter(s => s.state === "done").length}/${p.steps.length} steps${skipped ? " · " + skipped + " skipped" : ""}</span></div><progress class="jiv-progress" max="100" value="${percent}" aria-label="Plan completion"></progress>
     <ol class="p8steps">${p.steps.map(s => `<li class="p8 st-${esc(s.state)}" data-n="${s.n}"><span class="p8ic" aria-label="${esc(s.state)}">${stIcon[s.state] || "&#9675;"}</span><div class="grow"><div>${s.risky ? `<span class="badge warn" title="Asks you again before it runs">&#9888; confirm</span> ` : ""}${s.read_only ? `<span class="badge info">read-only</span> ` : ""}${s.added ? `<span class="badge">added by Jiv</span> ` : ""}<b>${esc(s.label)}</b></div>
       ${s.detail && s.state !== "done" ? `<div class="small muted">${esc(s.detail)}</div>` : ""}
       ${s.result ? `<div class="small okc">${esc(s.result)}</div>` : ""}
+      ${s.state === "running" ? `<div class="small muted">${esc(s.stage || "Working")}${Number.isFinite(s.progress) ? " · " + s.progress + "%" : " · progress unknown"}</div><progress class="jiv-progress" max="100" ${Number.isFinite(s.progress) ? `value="${Math.max(0, Math.min(100, s.progress))}"` : ""} aria-label="Step progress"></progress>` : ""}
       ${s.state === "running" && (s.log || []).length ? `<div class="small muted p8log">${esc(s.log[s.log.length - 1])}</div>` : ""}
       ${s.state === "waiting" && (s.log || []).length ? `<div class="small muted p8log">Latest check: ${esc(s.log[s.log.length - 1])}</div>` : ""}
       ${s.state === "waiting" && s.guide ? `<div class="row"><button class="sm" data-guide="${esc(s.guide)}">&#9758; Show me how</button><button class="sm ghost" data-p8="skip">Skip this step</button></div>` : ""}
@@ -255,7 +259,7 @@ function planEl(p) {
       <div class="p8diag"></div></div></li>`).join("")}</ol>
     ${p.state === "ready" ? `<div class="small muted">Nothing changes until you press Run. Steps marked &#9888; ask again before they run.</div><div class="row"><button class="primary sm" data-p8="run">Run the plan</button><button class="ghost sm" data-p8="cancel">Not now</button></div>` : ""}
     ${running && !p.steps.some(s => s.state === "needs_confirm") ? `<div class="row"><span class="small muted grow">${p.state === "waiting" ? "Waiting - Jiv keeps checking by itself." : "Working…"}</span><button class="ghost sm" data-p8="cancel">Stop</button></div>` : ""}
-    ${p.state === "done" ? `<div class="alert ok small">&#10004; All done.</div>` : ""}
+    ${p.state === "done" ? `<div class="alert ok small">${skipped ? "Plan ended with skipped steps." : "&#10004; All steps completed."}</div>` : ""}
   </div>`);
   p.steps.forEach(s => { if (s.diagnosis) { const slot = $(`li[data-n="${s.n}"] .p8diag`, el); if (slot) slot.appendChild(diagEl(s.diagnosis, -1)); } });
   el.addEventListener("click", async (e) => {
@@ -288,6 +292,7 @@ function plan8Set(p) {
   store("chat", chat.slice(-100));
   const old = document.querySelector(`.plan8[data-id="${p.id}"]`);
   if (old) old.replaceWith(planEl(p));
+  if (window.jivBotRefresh) window.jivBotRefresh();
 }
 async function plan8Poll(id) {
   if (P8[id]) return;
