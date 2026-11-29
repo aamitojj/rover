@@ -181,7 +181,9 @@ func awaitJob(ctx context.Context, st *PlanStep, out map[string]any) error {
 		j.mu.Unlock()
 		planUpdate(func() {
 			st.Stage = stage
-			if pct >= 0 { st.Progress = &pct }
+			if pct >= 0 {
+				st.Progress = &pct
+			}
 		})
 		for ; seen < len(lines); seen++ {
 			st.logf("%s", lines[seen])
