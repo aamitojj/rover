@@ -246,14 +246,37 @@ func apiJivAsk(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{"t": "note", "v": jt("brainwait", lang)})
 	}
 
-	if !freeMode && t != nil && terr == nil && providerPlanRequested(q) && !(t.Cloud && c.AINoContext) {
-		send(map[string]any{"t": "status", "v": "Preparing and validating a task plan…"})
-		if p, err := selectedProviderPlan(tctx, &c, t, q, req.Site); err == nil {
-			send(map[string]any{"t": "text", "v": "Review this plan. Changes require your approval."})
-			send(map[string]any{"t": "plan", "plan": p.snapshot()})
-			return
+	if t != nil && terr == nil && providerPlanRequested(q) {
+		candidates := []*aiTarget{t}
+		if freeMode {
+			candidates = eligible
 		}
-		send(map[string]any{"t": "note", "v": "The selected model could not prepare a validated plan. Trying Rover's existing planner."})
+		send(map[string]any{"t": "status", "v": "Preparing and validating a task plan…"})
+		for _, candidate := range candidates {
+			if tctx.Err() != nil {
+				return
+			}
+			if candidate.Cloud && c.AINoContext {
+				continue
+			}
+			p, err := selectedProviderPlan(tctx, &c, candidate, q, req.Site)
+			if err == nil {
+				if freeMode {
+					mode := "local"
+					if candidate.Cloud {
+						mode = "cloud"
+					}
+					send(map[string]any{"t": "start", "mode": mode, "label": candidate.Label, "model": candidate.Model})
+				}
+				send(map[string]any{"t": "text", "v": "Review this plan. Changes require your approval."})
+				send(map[string]any{"t": "plan", "plan": p.snapshot()})
+				return
+			}
+			if freeMode {
+				freePause(candidate.ConnID, err)
+			}
+		}
+		send(map[string]any{"t": "note", "v": "No selected model prepared a validated plan. Trying Rover's existing planner."})
 	}
 
 	// 0. Walkthroughs ("show me how") and multi-step plans ("do it for me").
