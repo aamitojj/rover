@@ -1,0 +1,5 @@
+{
+  "version": "0.9.2",
+  "prerelease": false,
+  "notes": "Free-only Jiv AI fallback with price ceilings and quota cooldowns, locally installed Ollama model selection, Command Centre, persistent task history, session AI usage, improved agent planning, cancellation safety, progress reconnection, navigation and dashboard optimisations. Advanced Rover Forms is not included."
+}
