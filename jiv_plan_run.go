@@ -512,7 +512,7 @@ func stepDNS(ctx context.Context, p *Plan, st *PlanStep, c *Config, s *Site) (st
 	})
 	res, err := stepWaitDNS(ctx, st, s, planWaitDNS)
 	planUpdate(func() {
-		if st.State == "waiting" {
+		if p.State == "waiting" && st.State == "waiting" {
 			st.State = "running"
 			p.State = "running"
 		}
