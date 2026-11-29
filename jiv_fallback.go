@@ -122,6 +122,9 @@ func freeStream(ctx context.Context, targets []*aiTarget, build func(*aiTarget) 
 		if ctx.Err() != nil {
 			break
 		}
+		if !freeAvailable(t.ConnID) {
+			continue
+		}
 		send(map[string]any{"t": "status", "v": "Trying " + t.Label + " (free-only routing)"})
 		attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
 		var full strings.Builder
