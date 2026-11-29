@@ -49,8 +49,8 @@ type PlanStep struct {
 	Diag    *Diagnosis     `json:"diagnosis,omitempty"`
 	Added   bool           `json:"added,omitempty"` // added by Jiv while running (e.g. a retry after a fix)
 	Started string         `json:"started,omitempty"`
-	Progress *int          `json:"progress,omitempty"` // actual underlying job progress, nil if unknown
-	Stage string           `json:"stage,omitempty"`
+	Progress *int           `json:"progress,omitempty"` // actual underlying job progress, nil if unknown
+	Stage   string         `json:"stage,omitempty"`
 }
 
 type PlanFix struct {
@@ -795,13 +795,21 @@ func (p *Plan) snapshot() map[string]any {
 	completed, skipped, progress := 0, 0, 0
 	for _, st := range p.Steps {
 		switch st.State {
-		case "done": completed++; progress += 100
-		case "skipped": skipped++
-		case "running": if st.Progress != nil { progress += min(99, max(0, *st.Progress)) }
+		case "done":
+			completed++
+			progress += 100
+		case "skipped":
+			skipped++
+		case "running":
+			if st.Progress != nil {
+				progress += min(99, max(0, *st.Progress))
+			}
 		}
 	}
 	out["completed_steps"], out["skipped_steps"] = completed, skipped
-	if len(p.Steps) > 0 { out["progress"] = progress / len(p.Steps) }
+	if len(p.Steps) > 0 {
+		out["progress"] = progress / len(p.Steps)
+	}
 	return out
 }
 
