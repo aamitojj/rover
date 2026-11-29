@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"testing"
 )
 
@@ -30,5 +31,51 @@ func TestFreeQuotaCooldown(t *testing.T) {
 	}
 	if !freePause(key, &AIError{Kind: "quota"}) || freeAvailable(key) {
 		t.Fatal("quota failure must put provider on cooldown")
+	}
+}
+
+type fallbackTestAdapter struct {
+	events []StreamEvent
+	err    error
+}
+
+func (a fallbackTestAdapter) Models(context.Context) ([]string, error) {
+	return nil, nil
+}
+
+func (a fallbackTestAdapter) Stream(_ context.Context, _ ChatRequest, emit func(StreamEvent)) error {
+	for _, ev := range a.events {
+		emit(ev)
+	}
+	return a.err
+}
+
+func TestFreeFallbackDiscardsFailedAttempt(t *testing.T) {
+	targets := []*aiTarget{
+		{Label: "first", ConnID: "test-first", Adapter: fallbackTestAdapter{events: []StreamEvent{{Text: "partial"}, {Tool: &ToolCall{Name: "restart_site"}}}, err: &AIError{Kind: "rate"}}},
+		{Label: "second", ConnID: "test-second", Adapter: fallbackTestAdapter{events: []StreamEvent{{Text: "complete"}}}},
+	}
+	var output string
+	answer, calls, ok := freeStream(context.Background(), targets, func(*aiTarget) ChatRequest {
+		return ChatRequest{}
+	}, func(ev map[string]any) {
+		if ev["t"] == "text" {
+			output += ev["v"].(string)
+		}
+	})
+	if !ok || answer != "complete" || output != "complete" || len(calls) != 0 {
+		t.Fatalf("failed response leaked into successful response: %q, %q, %v", answer, output, calls)
+	}
+}
+
+func TestFreeFallbackCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _, ok := freeStream(ctx, []*aiTarget{{Label: "unused"}}, func(*aiTarget) ChatRequest {
+		t.Fatal("cancelled request tried a model")
+		return ChatRequest{}
+	}, func(map[string]any) {})
+	if ok {
+		t.Fatal("cancelled request reported success")
 	}
 }
