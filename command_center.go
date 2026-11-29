@@ -48,6 +48,15 @@ func commandTasks() []taskSummary {
 		j.mu.Unlock()
 	}
 	jobsMu.Unlock()
+	seen := map[string]bool{}
+	for _, row := range out {
+		seen[row.ID] = true
+	}
+	for _, row := range previousTasks() {
+		if !seen[row.ID] {
+			out = append(out, row)
+		}
+	}
 	sort.Slice(out, func(i, j int) bool {
 		ai := out[i].State == "running" || out[i].State == "waiting"
 		aj := out[j].State == "running" || out[j].State == "waiting"
