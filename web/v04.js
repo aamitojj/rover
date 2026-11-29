@@ -55,19 +55,31 @@ route(/^\/dashboard$/, async () => {
   let d;
   try { d = await api("GET", "/api/dashboard"); } catch (e) { v.innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
   const c = d.counts || {};
-  const done = (d.checklist || []).filter(x => x.done).length, all = (d.checklist || []).length;
-  const showList = !d.setup_hidden && done < all;
+  const required = (d.checklist || []).filter(x => !x.optional);
+  const done = required.filter(x => x.done).length, all = required.length;
+  const showList = !d.setup_hidden && (d.checklist || []).some(x => !x.done);
   const lvl = { fail: "bad", warn: "warn", info: "info" };
-  v.innerHTML = `<div class="head"><div><h1 style="margin:0">Dashboard</h1><p class="muted" style="margin:4px 0 0">Everything about your sites, in one place.</p></div><span class="grow"></span><a class="btn" href="#/new/template">Start from a template</a><a class="btn primary" href="#/new">+ Add new project</a></div>
+  v.innerHTML = `<div class="head"><div><h1 style="margin:0">Dashboard</h1><p class="muted" style="margin:4px 0 0">Manage your hosting, projects, cloud services and AI in one place.</p></div><span class="grow"></span><a class="btn" href="#/new/template">Start from a template</a><a class="btn primary" href="#/new">+ Add new project</a></div>
     <div class="stats">
       <a class="stat" href="#/projects"><b>${c.total || 0}</b><span>Projects</span></a>
       <a class="stat ok" href="#/projects?status=live"><b>${c.live || 0}</b><span>Online</span></a>
       <a class="stat ${c.down ? "bad" : ""}" href="#/projects?status=down"><b>${c.down || 0}</b><span>Need help</span></a>
       <a class="stat" href="#/domains"><b>${c.domains || 0}</b><span>Own web addresses</span></a>
     </div>
-    ${showList ? `<div class="card checklist"><div class="card-head"><h2>Getting started</h2><span class="badge accent">${done} of ${all} done</span><span class="grow"></span><button class="ghost sm" id="hideSetup">Hide this</button></div>
+    <div class="grid2">
+      <div class="card"><div class="card-head"><h2>Hosting overview</h2><span class="grow"></span><a class="btn sm" href="#/hosting">Manage servers</a></div>
+        <div class="row"><span class="badge ${d.connected ? "ok" : "muted"}">${d.connected ? "SSH connected" : d.server_ip ? "SSH disconnected" : "No remote server"}</span><span class="small muted">${esc(d.server_ip || "")}</span></div>
+        <p>Hosting engine: <b>${esc(d.hosting_engine || "Not configured")}</b> &middot; ${d.server_count || 0} saved servers</p>
+        <div class="row"><a class="btn sm" href="#/setup">Hosting setup</a><a class="btn sm" href="#/thispc">Host on this PC</a><a class="btn sm" href="#/monitor">Server monitoring</a></div>
+      </div>
+      <div class="card"><div class="card-head"><h2>Cloud &amp; AI workspace</h2><span class="grow"></span><a class="btn sm" href="#/integrations">Integrations</a></div>
+        <p><b>${d.integration_count || 0}</b> saved Integration Centre accounts. Connect and test providers independently.</p>
+        <div class="row"><a class="btn sm" href="#/analytics">Website analytics</a><a class="btn sm" href="#/jiv">Ask Jiv</a><a class="btn sm" href="#/settings/backups">Backups</a></div>
+      </div>
+    </div>
+    ${showList ? `<div class="card checklist"><div class="card-head"><h2>Getting started</h2><span class="badge accent">${done} of ${all} required done</span><span class="grow"></span><button class="ghost sm" id="hideSetup">Hide this</button></div>
       <div class="progress"><div style="width:${Math.round(done / Math.max(all, 1) * 100)}%"></div></div>
-      <ol class="todo">${d.checklist.map(x => `<li class="${x.done ? "done" : ""}"><span class="tick" aria-hidden="true">${x.done ? "&#10004;" : ""}</span><span class="grow"><b>${esc(x.title)}</b>${x.optional && !/optional/i.test(x.title) ? ` <span class="muted small">(optional)</span>` : ""}<div class="small muted">${esc(x.text)}</div></span>${x.done ? "" : `<a class="btn sm" href="${esc(x.href)}">Do it</a>`}</li>`).join("")}</ol></div>` : ""}
+      <ol class="todo">${d.checklist.map(x => `<li class="${x.done ? "done" : ""}"><span class="tick" aria-hidden="true">${x.done ? "&#10004;" : ""}</span><span class="grow"><b>${esc(x.title)}</b>${x.optional && !/optional/i.test(x.title) ? ` <span class="muted small">(optional)</span>` : ""}<div class="small muted">${esc(x.text)}</div></span>${x.done ? "" : `<a class="btn sm" href="${esc(x.href)}">${x.id === "hosting" ? "Choose engine" : x.id === "ai" ? "Connect AI" : "Open"}</a>`}</li>`).join("")}</ol></div>` : ""}
     <div class="grid2">
       <div class="card"><div class="card-head"><h2>Needs your attention</h2><span class="grow"></span><button class="sm ghost" id="checkAll" title="Open every site now and check it answers">Check all sites now</button></div>
         ${(d.attention || []).length ? `<ul class="attn">${d.attention.map((a, i) => `<li class="lv-${esc(a.level)}"><span class="badge ${lvl[a.level] || ""}">${a.level === "fail" ? "Problem" : a.level === "warn" ? "Check" : "Tip"}</span><span class="grow"><b>${a.name ? `<a href="#/project/${esc(a.slug)}">${esc(a.name)}</a>: ` : ""}${esc(a.title)}</b><div class="small muted">${esc(a.text)}</div></span>${a.fix ? `<button class="sm ${a.level === "fail" ? "primary" : ""}" data-fix="${i}">${esc(a.fix.label)}</button>` : ""}</li>`).join("")}</ul>` : `<div class="empty small">&#127881; All good. Nothing needs your attention.</div>`}
