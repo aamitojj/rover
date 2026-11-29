@@ -79,7 +79,7 @@ func selectedProviderPlan(ctx context.Context, c *Config, t *aiTarget, q, site s
 		defer cancel()
 		var raw strings.Builder
 		err := t.Adapter.Stream(ctx, ChatRequest{Model: t.Model, System: redact(b.String(), t.Cloud), Messages: []ChatMsg{{Role: "user", Content: redact(q, t.Cloud)}}}, func(ev StreamEvent) {
-			if raw.Len() < 32000 {
+			if len(ev.Text) <= 32000-raw.Len() {
 				raw.WriteString(ev.Text)
 			}
 		})
@@ -91,6 +91,9 @@ func selectedProviderPlan(ctx context.Context, c *Config, t *aiTarget, q, site s
 			return nil, err
 		}
 		source = "model"
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	if d.needSite {
 		return nil, errNeedSite
