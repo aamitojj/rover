@@ -267,6 +267,7 @@ func readSSE(r io.Reader, fn func(event, data string) error) error {
 type openAIAdapter struct {
 	name, base, key string
 	extra           map[string]string
+	freeOnly        bool
 }
 
 func (a *openAIAdapter) headers() map[string]string {
@@ -317,6 +318,13 @@ func (a *openAIAdapter) Stream(ctx context.Context, req ChatRequest, emit func(S
 		msgs = append(msgs, map[string]any{"role": m.Role, "content": m.Content})
 	}
 	body := map[string]any{"model": req.Model, "messages": msgs, "stream": true}
+	if a.freeOnly {
+		if !freeCloudModel("openrouter", req.Model) {
+			return &AIError{Kind: "bad_request", Message: "Free-only mode rejected a non-free model."}
+		}
+		body["provider"] = map[string]any{"max_price": map[string]any{"prompt": 0, "completion": 0, "request": 0}, "allow_fallbacks": false}
+		body["max_tokens"] = 2048
+	}
 	if len(req.Tools) > 0 {
 		var tools []map[string]any
 		for _, t := range req.Tools {
