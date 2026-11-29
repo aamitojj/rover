@@ -235,13 +235,13 @@ func apiJivAsk(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if t != nil && terr == nil && providerPlanRequested(q) && !(t.Cloud && c.AINoContext) {
-		send(map[string]any{"t":"status","v":"Preparing and validating a task plan…"})
+		send(map[string]any{"t": "status", "v": "Preparing and validating a task plan…"})
 		if p, err := selectedProviderPlan(tctx, &c, t, q, req.Site); err == nil {
-			send(map[string]any{"t":"text","v":"Review this plan. Changes require your approval."})
-			send(map[string]any{"t":"plan","plan":p.snapshot()})
+			send(map[string]any{"t": "text", "v": "Review this plan. Changes require your approval."})
+			send(map[string]any{"t": "plan", "plan": p.snapshot()})
 			return
 		}
-		send(map[string]any{"t":"note","v":"The selected model could not prepare a validated plan. Trying Rover's existing planner."})
+		send(map[string]any{"t": "note", "v": "The selected model could not prepare a validated plan. Trying Rover's existing planner."})
 	}
 
 	// 0. Walkthroughs ("show me how") and multi-step plans ("do it for me").
