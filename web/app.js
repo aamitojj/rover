@@ -260,7 +260,9 @@ function stepsBar(cur) {
 route(/^\/setup$/, async () => {
   await refreshOverview();
   const v = view();
-  const cur = ov.stage === "no_server" ? 0 : ov.stage === "no_engine" ? 1 : ov.stage === "disconnected" ? 0 : 2;
+  const accounts = await api("GET", "/api/hosting/accounts");
+  const active = (accounts.servers || []).find(s => s.active);
+  const cur = !active || !active.connected ? 0 : !active.engine ? 1 : 2;
   v.innerHTML = `<div class="head"><h1>Welcome to Rover</h1></div><p class="muted">Host your websites on your own server, as easily as Netlify. Three steps, about 10 minutes.</p>${stepsBar(cur)}<div id="ob"></div>`;
   const ob = $("#ob");
   if (cur === 0) return obServer(ob);
@@ -414,9 +416,11 @@ route(/^\/assistant$/, async () => { location.replace("#/jiv"); }, "assistant");
 // ---------- drop zone ----------
 const SKIP_DIRS = /(^|\/)(node_modules|\.git|\.svn|\.hg)(\/|$)/;
 async function readDropped(dt) {
+  const dropped = Array.from(dt.files || []);
+  if (dropped.length === 1 && /\.zip$/i.test(dropped[0].name)) return { zip: dropped[0] };
   const items = Array.from(dt.items || []).filter(i => i.kind === "file");
   const entries = items.map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
-  if (entries.length === 1 && entries[0].isFile && /\.zip$/i.test(entries[0].name)) return { zip: dt.files[0] };
+  if (entries.length === 1 && entries[0].isFile && /\.zip$/i.test(entries[0].name)) return { zip: dropped[0] || items[0].getAsFile() };
   const files = [];
   const walk = (entry, prefix) => new Promise(resolve => {
     if (entry.isFile) { entry.file(f => { files.push([f, prefix + entry.name]); resolve(); }, () => resolve()); return; }
@@ -429,7 +433,7 @@ async function readDropped(dt) {
     more();
   });
   for (const e of entries) await walk(e, "");
-  if (!entries.length && dt.files && dt.files.length === 1 && /\.zip$/i.test(dt.files[0].name)) return { zip: dt.files[0] };
+  if (!entries.length) return { files: dropped.map(f => [f, f.webkitRelativePath || f.name]).filter(([, p]) => !SKIP_DIRS.test(p)) };
   return { files };
 }
 function formFrom(sel) {
@@ -446,10 +450,10 @@ function dropZone(el, opt) {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
       <div class="big">Drag and drop your site folder or zip here</div>
       <div class="muted small">or <button type="button" class="sm" data-b="dir">browse for a folder</button> <button type="button" class="sm" data-b="zip">choose a .zip</button></div>
-      <input type="file" class="hidden" data-i="dir" webkitdirectory multiple><input type="file" class="hidden" data-i="zip" accept=".zip">
+      <input type="file" class="hidden" data-i="dir" webkitdirectory multiple><input type="file" class="hidden" data-i="zip" accept=".zip,application/zip,application/x-zip-compressed">
     </div>
-    <details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">Use a folder path on this PC instead (lets Rover redeploy automatically when the folder changes)</summary>
-      <div class="row" style="margin-top:8px"><input class="grow" data-i="path" placeholder="C:\\Sites\\bakery\\dist" style="flex:1"><button type="button" data-b="path">Use this folder</button></div></details>
+    <details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">Use a folder or ZIP path on this PC instead</summary>
+      <div class="row" style="margin-top:8px"><input class="grow" data-i="path" placeholder="C:\\Sites\\bakery\\dist" style="flex:1"><button type="button" data-b="path">Use this path</button></div></details>
     <div class="dzStatus" aria-live="polite"></div>`;
   const d = $(".drop", el), st = $(".dzStatus", el);
   const send = async (sel) => {
@@ -464,8 +468,8 @@ function dropZone(el, opt) {
   ["dragenter", "dragover"].forEach(ev => d.addEventListener(ev, e => { e.preventDefault(); d.classList.add("over"); }));
   ["dragleave", "drop"].forEach(ev => d.addEventListener(ev, e => { e.preventDefault(); d.classList.remove("over"); }));
   d.addEventListener("drop", async e => { const sel = await readDropped(e.dataTransfer); if (!sel.zip && !(sel.files || []).length) { st.innerHTML = `<div class="alert bad">Drop a folder or a single .zip file.</div>`; return; } send(sel); });
-  d.addEventListener("click", e => { if (!e.target.closest("button")) $("[data-i=dir]", el).click(); });
-  d.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("[data-i=dir]", el).click(); } });
+  d.addEventListener("click", e => { if (!e.target.closest("button,input")) $("[data-i=zip]", el).click(); });
+  d.addEventListener("keydown", e => { if (e.target === d && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); $("[data-i=zip]", el).click(); } });
   $("[data-b=dir]", el).onclick = () => $("[data-i=dir]", el).click();
   $("[data-b=zip]", el).onclick = () => $("[data-i=zip]", el).click();
   $("[data-i=dir]", el).onchange = (e) => { const files = Array.from(e.target.files).map(f => [f, f.webkitRelativePath || f.name]).filter(([, p]) => !SKIP_DIRS.test(p)); e.target.value = ""; if (files.length) send({ files }); };
