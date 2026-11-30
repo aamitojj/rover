@@ -262,7 +262,7 @@ route(/^\/setup$/, async () => {
   const v = view();
   const accounts = await api("GET", "/api/hosting/accounts");
   const active = (accounts.servers || []).find(s => s.active);
-  const cur = !active || !active.connected ? 0 : !active.engine ? 1 : ov.stage === "ready" ? 2 : 1;
+  const cur = !active || !active.connected ? 0 : !active.engine ? 1 : 2;
   v.innerHTML = `<div class="head"><h1>Welcome to Rover</h1></div><p class="muted">Host your websites on your own server, as easily as Netlify. Three steps, about 10 minutes.</p>${stepsBar(cur)}<div id="ob"></div>`;
   const ob = $("#ob");
   if (cur === 0) return obServer(ob);
