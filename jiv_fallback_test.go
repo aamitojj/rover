@@ -95,3 +95,23 @@ func TestFreeOllamaRejectsCloudModels(t *testing.T) {
 		t.Fatalf("local model not selected: %s", got)
 	}
 }
+
+func TestFreeValidatedFallback(t *testing.T) {
+	targets := []*aiTarget{
+		{Label: "invalid", ConnID: "test-validation-invalid", Adapter: fallbackTestAdapter{events: []StreamEvent{{Text: "bad draft"}}}},
+		{Label: "valid", ConnID: "test-validation-good", Adapter: fallbackTestAdapter{events: []StreamEvent{{Text: "valid draft"}}}},
+	}
+	var output string
+	answer, _, ok := freeStreamValidated(context.Background(), targets, func(*aiTarget) ChatRequest {
+		return ChatRequest{}
+	}, func(ev map[string]any) {
+		if ev["t"] == "text" {
+			output += ev["v"].(string)
+		}
+	}, func(text string, calls []ToolCall) bool {
+		return text == "valid draft" && len(calls) == 0
+	})
+	if !ok || answer != "valid draft" || output != answer {
+		t.Fatalf("invalid draft was not rejected: %q %q %v", answer, output, ok)
+	}
+}
