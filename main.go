@@ -139,7 +139,14 @@ func main() {
 			log.Printf("native window failed: %v; falling back to the browser", err)
 			appMode, appModeReason = modeBrowser, "the Rover window could not be created: "+err.Error()
 		} else {
-			shutdown() // window closed by the user
+			// Closing the native window normally exits Rover. A task with
+			// explicit overnight permission instead keeps the worker alive.
+			// Launching Rover again opens the existing UI in a browser.
+			if overnightDraftsPending() {
+				go idleWatchdog(15 * time.Minute)
+				select {}
+			}
+			shutdown()
 			return
 		}
 	}
