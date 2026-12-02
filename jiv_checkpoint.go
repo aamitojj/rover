@@ -10,9 +10,9 @@ import (
 )
 
 type jivCheckpoint struct {
-	Task        string `json:"task"`
-	Sequence    int `json:"sequence"`
-	Instruction string `json:"instruction"`
+	Task        string   `json:"task"`
+	Sequence    int      `json:"sequence"`
+	Instruction string   `json:"instruction"`
 	Completed   []string `json:"completed"`
 	Remaining   []string `json:"remaining"`
 }
