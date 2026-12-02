@@ -14,6 +14,31 @@ import (
 
 var draftMu sync.Mutex
 
+// Accessed only while draftMu is held.
+var draftActive = map[string]context.CancelFunc{}
+
+func hasOvernightDrafts(root string) bool {
+	for _, cp := range draftList(root) {
+		if cp.KeepRunning && cp.State == "queued" && len(cp.Remaining) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func overnightDraftsPending() bool {
+	if envOr("NO_BACKGROUND") != "" {
+		return false
+	}
+	root, err := draftRoot()
+	if err != nil {
+		return false
+	}
+	draftMu.Lock()
+	defer draftMu.Unlock()
+	return hasOvernightDrafts(root)
+}
+
 func draftRoot() (string, error) {
 	dir, err := configDir()
 	if err != nil {
@@ -80,10 +105,19 @@ func draftWorkerStep(ctx context.Context) bool {
 			break
 		}
 	}
-	draftMu.Unlock()
 	if cp.Task == "" {
+		draftMu.Unlock()
 		return false
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	draftActive[cp.Task] = cancel
+	draftMu.Unlock()
+	defer func() {
+		cancel()
+		draftMu.Lock()
+		delete(draftActive, cp.Task)
+		draftMu.Unlock()
+	}()
 	c := snapshotConfig()
 	targets := freeTargets(ctx, &c)
 	eligible := []*aiTarget{}
@@ -139,6 +173,7 @@ func registerDraftRoutes(mux *http.ServeMux) {
 			Instruction string   `json:"instruction"`
 			Topics      []string `json:"topics"`
 			Cloud       bool     `json:"cloud"`
+			KeepRunning bool     `json:"keep_running"`
 		}
 		if err := readJSON(r, &req); err != nil {
 			writeErr(w, err)
@@ -166,7 +201,7 @@ func registerDraftRoutes(mux *http.ServeMux) {
 			writeErr(w, errors.New("draft task limit reached"))
 			return
 		}
-		cp := jivCheckpoint{Task: randHex(12), Sequence: 1, Instruction: req.Instruction, Remaining: req.Topics, State: "queued", Cloud: req.Cloud}
+		cp := jivCheckpoint{Task: randHex(12), Sequence: 1, Instruction: req.Instruction, Remaining: req.Topics, State: "queued", Cloud: req.Cloud, KeepRunning: req.KeepRunning}
 		if err := saveJivCheckpoint(root, cp); err != nil {
 			writeErr(w, err)
 			return
@@ -202,6 +237,11 @@ func registerDraftRoutes(mux *http.ServeMux) {
 		if err := saveJivCheckpoint(root, cp); err != nil {
 			writeErr(w, err)
 			return
+		}
+		if req.State != "queued" {
+			if cancel := draftActive[cp.Task]; cancel != nil {
+				cancel()
+			}
 		}
 		writeJSON(w, 200, cp)
 	})
