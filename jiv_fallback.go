@@ -128,6 +128,10 @@ func freeAttemptTimeout(cloud bool) time.Duration {
 // Buffer each attempt: a failed response never emits stale tool proposals
 // or mixes two different providers' partial answers.
 func freeStream(ctx context.Context, targets []*aiTarget, build func(*aiTarget) ChatRequest, send func(map[string]any)) (string, []ToolCall, bool) {
+	return freeStreamValidated(ctx, targets, build, send, nil)
+}
+
+func freeStreamValidated(ctx context.Context, targets []*aiTarget, build func(*aiTarget) ChatRequest, send func(map[string]any), validate func(string, []ToolCall) bool) (string, []ToolCall, bool) {
 	for _, t := range targets {
 		if ctx.Err() != nil {
 			break
@@ -139,17 +143,27 @@ func freeStream(ctx context.Context, targets []*aiTarget, build func(*aiTarget) 
 		attempt, cancel := context.WithTimeout(ctx, freeAttemptTimeout(t.Cloud))
 		var full strings.Builder
 		var calls []ToolCall
+		oversize := false
 		err := t.Adapter.Stream(attempt, build(t), func(ev StreamEvent) {
 			if len(ev.Text) <= 128000-full.Len() {
 				full.WriteString(ev.Text)
+			} else {
+				oversize = true
 			}
-			if ev.Tool != nil && len(calls) < 20 {
-				calls = append(calls, *ev.Tool)
+			if ev.Tool != nil {
+				if len(calls) < 20 {
+					calls = append(calls, *ev.Tool)
+				} else {
+					oversize = true
+				}
 			}
 		})
 		cancel()
 		if ctx.Err() != nil {
 			return "", nil, false
+		}
+		if err == nil && (oversize || (validate != nil && !validate(full.String(), calls))) {
+			err = &AIError{Kind: "bad_request", Message: "AI output failed validation"}
 		}
 		if err != nil || (full.Len() == 0 && len(calls) == 0) {
 			limited := false
