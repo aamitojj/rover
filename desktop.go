@@ -119,7 +119,7 @@ func idleWatchdog(limit time.Duration) {
 	for {
 		time.Sleep(30 * time.Second)
 		idle := time.Since(time.Unix(lastUIContact.Load(), 0))
-		if idle > limit && !anyJobRunning() && currentTest() == nil {
+		if idle > limit && !anyJobRunning() && currentTest() == nil && !overnightDraftsPending() {
 			log.Printf("no Rover tab open for %s: exiting", idle.Round(time.Second))
 			shutdown()
 		}
