@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 )
 
 // Explicit agent requests may use any selected adapter, even one without
@@ -75,7 +74,7 @@ func selectedProviderPlan(ctx context.Context, c *Config, t *aiTarget, q, site s
 			}
 		}
 		fmt.Fprintf(&b, "Current project: %q\n", site)
-		ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, freeAttemptTimeout(t.Cloud))
 		defer cancel()
 		var raw strings.Builder
 		err := t.Adapter.Stream(ctx, ChatRequest{Model: t.Model, System: redact(b.String(), t.Cloud), Messages: []ChatMsg{{Role: "user", Content: redact(q, t.Cloud)}}}, func(ev StreamEvent) {

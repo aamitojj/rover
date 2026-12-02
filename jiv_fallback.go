@@ -115,6 +115,15 @@ func installedFreeOllama(ctx context.Context) string {
 	return chooseFreeOllama(data.Models)
 }
 
+// Local inference can be much slower than cloud inference, especially on CPU.
+// Keep each attempt bounded while allowing slow local models to finish.
+func freeAttemptTimeout(cloud bool) time.Duration {
+	if cloud {
+		return 45 * time.Second
+	}
+	return 5 * time.Minute
+}
+
 // Buffer each attempt: a failed response never emits stale tool proposals
 // or mixes two different providers' partial answers.
 func freeStream(ctx context.Context, targets []*aiTarget, build func(*aiTarget) ChatRequest, send func(map[string]any)) (string, []ToolCall, bool) {
@@ -126,7 +135,7 @@ func freeStream(ctx context.Context, targets []*aiTarget, build func(*aiTarget) 
 			continue
 		}
 		send(map[string]any{"t": "status", "v": "Trying " + t.Label + " (free-only routing)"})
-		attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
+		attempt, cancel := context.WithTimeout(ctx, freeAttemptTimeout(t.Cloud))
 		var full strings.Builder
 		var calls []ToolCall
 		err := t.Adapter.Stream(attempt, build(t), func(ev StreamEvent) {
