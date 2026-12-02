@@ -19,6 +19,7 @@ type jivCheckpoint struct {
 	Remaining   []string `json:"remaining"`
 	State       string   `json:"state,omitempty"`
 	Cloud       bool     `json:"cloud,omitempty"`
+	KeepRunning bool     `json:"keep_running,omitempty"`
 }
 
 var jivCheckpointID = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
