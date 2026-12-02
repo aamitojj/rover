@@ -355,7 +355,7 @@ function cloudServerForm(el) {
 }
 
 function obEngine(el) {
-  el.innerHTML = `<div class="card"><h2>Choose your hosting engine</h2><p class="muted">Choose the engine that matches your website. Nothing is installed until you confirm.</p><div class="grid2"><button class="choice" id="pickNginx"><span><b>Nginx Direct</b><span class="muted small">Static websites, low memory, no Docker or Coolify.</span></span></button><button class="choice" id="pickCoolify"><span><b>Coolify</b><span class="muted small">Advanced apps, containers and databases.</span></span></button></div><div class="row"><a class="btn sm" href="#/thispc">Host on this PC instead</a><a class="btn sm" href="#/integrations">Connect other cloud services</a></div><div id="engineDetails"></div></div>`;
+  el.innerHTML = `<div class="card"><h2>Choose your hosting engine</h2><p class="muted">Recommended for static websites: Nginx Direct. Choose Coolify only if you need containers or backend services. Nothing is installed until you confirm.</p><div class="grid2"><button class="choice" id="pickNginx"><span><b>Nginx Direct — recommended for static sites</b><span class="muted small">Static websites, low memory, no Docker or Coolify.</span></span></button><button class="choice" id="pickCoolify"><span><b>Coolify</b><span class="muted small">Advanced apps, containers and databases.</span></span></button></div><div class="row"><a class="btn sm" href="#/thispc">Host on this PC instead</a><a class="btn sm" href="#/integrations">Connect other cloud services</a></div><div id="engineDetails"></div></div>`;
   $("#pickCoolify").onclick = () => obCoolifyEngine($("#engineDetails"));
   $("#pickNginx").onclick = () => {
     $("#engineDetails").innerHTML = `<p>Rover installs or reuses Nginx on the active SSH server. Review any existing hosting before continuing.</p><button class="primary" id="nginxGo">Set up Nginx</button><div id="nginxJob"></div>`;
@@ -367,9 +367,10 @@ function obEngine(el) {
       if (!await confirmBox("Set up Nginx Direct?", `<p>Install or reuse Nginx on ${esc(active.label)}. This changes server configuration.</p>`, "Set up Nginx")) return;
       const j = await api("POST", `/api/servers/${encodeURIComponent(active.id)}/engine`, {engine: "nginx"});
       const result = await jobPanel(j.job, $("#nginxJob"), {title: "Setting up Nginx", doneTitle: "Nginx setup finished"});
-      if (!result.error) { await refreshOverview(); go("#/dashboard"); }
+      if (!result.error) { await refreshOverview(); go("#/new"); }
     });
   };
+  $("#pickNginx").click();
 }
 
 function obCoolifyEngine(el) {
