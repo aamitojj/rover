@@ -120,6 +120,7 @@ func main() {
 	writeInstanceFile()
 	if envOr("NO_BACKGROUND") == "" {
 		startBackground(context.Background())
+		go runDraftWorker(context.Background())
 		adoptInstalledBrain()
 		startBrainLoop(context.Background())
 	}
@@ -303,6 +304,7 @@ func routes() http.Handler {
 	registerSyncRoutes(mux)
 	registerGoogleAuthRoutes(mux)
 	registerJivRoutes(mux)
+	registerDraftRoutes(mux)
 	registerV07Routes(mux)
 	registerGuideRoutes(mux)
 	registerPlanRoutes(mux)
