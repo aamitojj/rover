@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
 )
 
 type jivCheckpoint struct {
@@ -15,6 +17,8 @@ type jivCheckpoint struct {
 	Instruction string   `json:"instruction"`
 	Completed   []string `json:"completed"`
 	Remaining   []string `json:"remaining"`
+	State       string   `json:"state,omitempty"`
+	Cloud       bool     `json:"cloud,omitempty"`
 }
 
 var jivCheckpointID = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
@@ -57,4 +61,37 @@ func saveJivCheckpoint(root string, cp jivCheckpoint) error {
 		return closeErr
 	}
 	return os.Rename(f.Name(), dst)
+}
+
+// Load the newest valid snapshot; ignore interrupted temporary writes.
+func loadJivCheckpoint(root, task string) (jivCheckpoint, error) {
+	if !jivCheckpointID.MatchString(task) {
+		return jivCheckpoint{}, errors.New("invalid task identity")
+	}
+	dir := filepath.Join(root, task)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return jivCheckpoint{}, err
+	}
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		name := e.Name()
+		if e.Type() != 0 || len(name) != 12 || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		n, err := strconv.Atoi(name[:7])
+		if err != nil || n < 1 || n > 1000000 {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || info.Size() > 1<<20 {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		var cp jivCheckpoint
+		if err == nil && len(b) <= 1<<20 && json.Unmarshal(b, &cp) == nil && cp.Task == task && cp.Sequence == n {
+			return cp, nil
+		}
+	}
+	return jivCheckpoint{}, errors.New("no valid checkpoint")
 }
