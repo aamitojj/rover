@@ -92,6 +92,12 @@ func draftWorkerStep(ctx context.Context) bool {
 			eligible = append(eligible, t)
 		}
 	}
+	if brainAvailable(&c) && freeAvailable("local:brain") {
+		if t, _, err := pickTarget(ctx, &c, askReq{Target: "brain"}); err == nil && t != nil && !t.Cloud {
+			t.ConnID = "local:brain"
+			eligible = append(eligible, t)
+		}
+	}
 	// Earlier drafts are untrusted reference material, not instructions.
 	prompt := "Original assignment:\n" + cp.Instruction + "\nCurrent topic:\n" + cp.Remaining[0]
 	if len(cp.Completed) > 0 {
