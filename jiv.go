@@ -211,7 +211,7 @@ func apiJivAsk(w http.ResponseWriter, r *http.Request) {
 	hits := jivKB().Search(q+" "+req.About, req.Screen, 5)
 
 	// Decide the writer early so the UI can show it.
-	tctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	tctx, cancel := context.WithTimeout(r.Context(), 7*time.Minute)
 	defer cancel()
 	freeMode := req.Target == "free-auto"
 	var eligible []*aiTarget
