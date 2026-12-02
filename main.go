@@ -305,6 +305,7 @@ func routes() http.Handler {
 	registerGoogleAuthRoutes(mux)
 	registerJivRoutes(mux)
 	registerDraftRoutes(mux)
+	registerStudioRoutes(mux)
 	registerV07Routes(mux)
 	registerGuideRoutes(mux)
 	registerPlanRoutes(mux)
