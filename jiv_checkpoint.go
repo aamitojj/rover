@@ -10,11 +10,11 @@ import (
 )
 
 type jivCheckpoint struct {
-	Task string `json:"task"`
-	Sequence int `json:"sequence"`
+	Task        string `json:"task"`
+	Sequence    int `json:"sequence"`
 	Instruction string `json:"instruction"`
-	Completed []string `json:"completed"`
-	Remaining []string `json:"remaining"`
+	Completed   []string `json:"completed"`
+	Remaining   []string `json:"remaining"`
 }
 
 var jivCheckpointID = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
