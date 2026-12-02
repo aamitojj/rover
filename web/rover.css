@@ -1,4 +1,4 @@
-/* Rover 0.8 design system. Loaded after style.css and overrides its tokens.
+/* Rover crimson design system. Loaded after style.css and overrides its tokens.
    Dark first, light on request. Inter (OFL, bundled) with system fallbacks.
    Accent gradient only on the logo, primary calls to action, the active nav
    marker and progress. No framework, no web requests. */
@@ -9,21 +9,21 @@
   --mono:"Cascadia Mono","Cascadia Code",Consolas,ui-monospace,monospace;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;
   --radius:12px;--r-sm:8px;--r-xs:6px;
-  --grad:linear-gradient(135deg,#8b7cff 0%,#5b8cff 50%,#22d3ee 100%);
+  --grad:linear-gradient(135deg,#9f1239 0%,#be123c 50%,#c52e45 100%);
   --t-fast:.12s;--t-med:.2s;--ease:cubic-bezier(.2,.7,.2,1);
   /* light */
-  --bg:#f6f7fb;--bg2:#eef0f6;--panel:#ffffff;--panel2:#f2f4f9;--panel3:#e9ecf4;--text:#0e1220;--muted:#5a6377;--faint:#8a92a6;--line:#e3e6ef;--line2:#d5d9e5;
-  --accent:#5b4ff5;--accent-2:#4a3ee0;--accent-soft:#eeecff;--accent-ink:#ffffff;--ring:rgba(91,79,245,.32);
+  --bg:#fcf7f8;--bg2:#f5e9ed;--panel:#ffffff;--panel2:#f9eff2;--panel3:#f1e4e9;--text:#0e1220;--muted:#5a6377;--faint:#8a92a6;--line:#eadbe1;--line2:#d9c3cd;
+  --accent:#be123c;--accent-2:#9f1239;--accent-soft:#ffe9ed;--accent-ink:#ffffff;--ring:rgba(190,18,60,.32);
   --ok:#11845b;--ok-soft:#e3f6ee;--warn:#a65d00;--warn-soft:#fff3df;--bad:#d23a4b;--bad-soft:#fdebee;--info:#2563eb;--info-soft:#e7efff;
-  --side:#0b0e17;--side2:#121625;--side-text:#b9bfd3;--side-muted:#717a93;--side-active:rgba(139,124,255,.14);--side-line:#20263a;
+  --side:#190e13;--side2:#25151c;--side-text:#e3ccd4;--side-muted:#b69ba7;--side-active:rgba(255,113,133,.14);--side-line:#442a35;
   --shadow:0 1px 2px rgba(15,20,40,.05),0 2px 8px rgba(15,20,40,.04);--shadow-lg:0 12px 40px rgba(15,20,40,.16);
   --focus:0 0 0 3px var(--ring);
 }
 [data-theme=dark]{
-  --bg:#0a0d14;--bg2:#0d111a;--panel:#111622;--panel2:#161c2a;--panel3:#1c2333;--text:#e7eaf3;--muted:#949cb2;--faint:#69728a;--line:#212839;--line2:#2b3348;
-  --accent:#8b7cff;--accent-2:#a597ff;--accent-soft:rgba(139,124,255,.14);--accent-ink:#0b0a1f;--ring:rgba(139,124,255,.38);
+  --bg:#100c0e;--bg2:#161013;--panel:#1b1418;--panel2:#241a1f;--panel3:#2c2026;--text:#f5e9ed;--muted:#b9a4ae;--faint:#a08b95;--line:#382730;--line2:#4b3540;
+  --accent:#ff7185;--accent-2:#ffa0ad;--accent-soft:rgba(255,113,133,.14);--accent-ink:#23090e;--ring:rgba(255,113,133,.38);
   --ok:#3ddc97;--ok-soft:rgba(61,220,151,.12);--warn:#ffb547;--warn-soft:rgba(255,181,71,.12);--bad:#ff6b7d;--bad-soft:rgba(255,107,125,.12);--info:#6ea8ff;--info-soft:rgba(110,168,255,.12);
-  --side:#07090f;--side2:#0d1019;--side-text:#aab1c6;--side-muted:#646d86;--side-active:rgba(139,124,255,.16);--side-line:#1a2032;
+  --side:#0d090b;--side2:#191014;--side-text:#d8c2cb;--side-muted:#aa929d;--side-active:rgba(255,113,133,.16);--side-line:#38242d;
   --shadow:0 1px 0 rgba(255,255,255,.03) inset,0 1px 2px rgba(0,0,0,.4);--shadow-lg:0 16px 50px rgba(0,0,0,.55);
 }
 html{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
@@ -47,7 +47,7 @@ svg.i.ib{fill:currentColor;stroke:none}
 /* sidebar */
 aside{width:236px;background:var(--side);border-right:1px solid var(--side-line);padding:14px 10px 12px}
 .brand{padding:4px 8px 18px;gap:11px;font-size:17px;font-weight:700;letter-spacing:-.02em}
-.brand .logo,.brand img.logo{width:32px;height:32px;border-radius:9px;background:none;box-shadow:0 4px 14px rgba(91,140,255,.25)}
+.brand .logo,.brand img.logo{width:32px;height:32px;border-radius:9px;background:none;box-shadow:0 4px 14px rgba(225,29,72,.25)}
 .brand small{color:var(--side-muted);font-size:11px;font-weight:500;letter-spacing:0}
 aside nav{gap:1px}
 aside nav a{position:relative;padding:8px 10px;border-radius:8px;font-size:13.5px;font-weight:500;color:var(--side-text);transition:background var(--t-fast),color var(--t-fast)}
@@ -55,7 +55,7 @@ aside nav a svg,aside nav a svg.i{width:18px;height:18px;opacity:.8}
 aside nav a:hover{background:rgba(255,255,255,.04);color:#fff}
 aside nav a[aria-current=page]{background:var(--side-active);color:#fff;font-weight:600;box-shadow:none}
 aside nav a[aria-current=page]::before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--grad)}
-aside nav a[aria-current=page] svg{opacity:1;color:#b6abff}
+aside nav a[aria-current=page] svg{opacity:1;color:#ff9aa9}
 .navsec{font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.08em;color:var(--side-muted);padding:14px 10px 4px}
 .side-bottom{gap:4px}
 .side-bottom button,.side-bottom .conn{border:1px solid transparent;background:transparent;border-radius:8px;padding:7px 10px;font-size:13px;color:var(--side-text);justify-content:flex-start;gap:9px;font-weight:500}
@@ -81,7 +81,7 @@ button:active,.btn:active{transform:translateY(1px)}
 .primary{background:var(--accent);border-color:transparent;color:#fff}
 .primary:hover{background:var(--accent-2);border-color:transparent;color:#fff}
 [data-theme=dark] .primary,[data-theme=dark] .primary:hover{color:var(--accent-ink)}
-.primary.lg,.btn.primary.lg,#hero .primary{background:var(--grad);color:#fff!important;box-shadow:0 6px 20px rgba(91,110,255,.28)}
+.primary.lg,.btn.primary.lg,#hero .primary{background:var(--grad);color:#fff!important;box-shadow:0 6px 20px rgba(225,29,72,.28)}
 .primary.lg:hover{filter:brightness(1.07)}
 .ghost{border-color:transparent;background:transparent}
 .sm{padding:4px 10px;font-size:12.5px;gap:5px}.sm svg.i{width:14px;height:14px}
