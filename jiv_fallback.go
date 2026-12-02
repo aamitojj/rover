@@ -61,6 +61,7 @@ func freeTargets(ctx context.Context, c *Config) []*aiTarget {
 			}
 		}
 	}
+	out = append(out, poolTargets(c)...)
 	if freeAvailable("local:ollama") {
 		if model := installedFreeOllama(ctx); model != "" {
 			out = append(out, &aiTarget{
