@@ -92,4 +92,4 @@ route(/^\/jiv-drafts$/, async () => {
     setTimeout(poll, 5000);
   };
   setTimeout(poll, 5000);
-}, "jiv");
+}, "jiv-drafts");
