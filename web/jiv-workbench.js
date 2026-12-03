@@ -120,4 +120,4 @@ route(/^\/jiv-workbench$/, async () => {
       if (s.slug && !s.archived) option(project, s.slug, s.name || s.slug);
     }
   } catch (err) { if (alive()) status.textContent = err.message; }
-}, "jiv");
+}, "jiv-workbench");

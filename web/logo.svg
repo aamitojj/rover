@@ -1,18 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="rv-g" x1="10" y1="8" x2="54" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FF8198"/>
-      <stop offset="1" stop-color="#F43F5E"/>
-    </linearGradient>
-    <linearGradient id="rv-b" x1="0" y1="0" x2="0" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#321620"/>
-      <stop offset="1" stop-color="#14090E"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="15" fill="url(#rv-b)"/>
-  <rect x="1" y="1" width="62" height="62" rx="14" fill="none" stroke="url(#rv-g)" stroke-opacity=".45" stroke-width="2"/>
-  <path d="M21 47V17h12.5a9.5 9.5 0 0 1 0 19H21" fill="none" stroke="url(#rv-g)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M33 36l8.5 8.5" fill="none" stroke="url(#rv-g)" stroke-width="6.5" stroke-linecap="round"/>
-  <circle cx="46.5" cy="47.5" r="4.2" fill="#F43F5E"/>
-  <circle cx="46.5" cy="47.5" r="7.5" fill="none" stroke="#F43F5E" stroke-opacity=".35" stroke-width="1.6"/>
+<defs><linearGradient id="metal" x2="1" y2="1"><stop stop-color="#28282e"/><stop offset="1" stop-color="#0b0b0e"/></linearGradient><linearGradient id="red" x2=".8" y2="1"><stop stop-color="#ff7862"/><stop offset=".45" stop-color="#ff4037"/><stop offset="1" stop-color="#a81322"/></linearGradient></defs>
+<path d="M10 2H54L62 10V54L54 62H10L2 54V10Z" fill="url(#metal)" stroke="#6c3239" stroke-width="1.5"/>
+<path d="M8 13L31 21 23 26 14 21 26 43 31 51 21 47Z M56 13L33 21 41 26 50 21 38 43 33 51 43 47Z M25 29L32 25 39 29 32 40Z" fill="url(#red)"/>
+<path d="M8 13L31 21 M56 13L33 21 M25 29L32 25 39 29" stroke="#ffada0" stroke-width="1" fill="none"/>
+<path d="M7 31V11L12 7H25M57 33V53L52 57H39" fill="none" stroke="#ff4439" stroke-opacity=".7"/>
 </svg>

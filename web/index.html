@@ -7,6 +7,7 @@
 <title>Rover</title>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/rover.css">
+<link rel="stylesheet" href="/static/forge.css">
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/static/icon.png">
@@ -35,6 +36,7 @@
   </div>
 </aside>
 <main id="main" tabindex="-1">
+  <header class="forge-top" aria-label="Rover controls"><div class="forge-id"><img src="/static/logo.svg" alt="" width="24" height="24"><span>ROVER // PLATFORM</span></div><button id="forgeSearch" class="forge-search" type="button" title="Search projects, commands and help (Ctrl+K)"><span>Search Rover…</span><span class="kbd">Ctrl K</span></button><button id="forgeBell" class="forge-action" type="button" aria-label="Notifications" title="Notifications"></button><a class="btn forge-action" href="#/settings" id="forgeSettings" aria-label="Settings" title="Settings"></a></header>
   <div id="banner" class="banner hidden" role="status"></div>
   <div id="view" class="page"></div>
 <section id="view-testing" class="page wide hidden" aria-labelledby="testingTitle">
@@ -254,5 +256,6 @@
 <script src="/static/jiv-studio.js"></script>
 <script src="/static/jiv-pool.js"></script>
 <script src="/static/jiv-workbench.js"></script>
+<script src="/static/forge.js"></script>
 </body>
 </html>
