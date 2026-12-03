@@ -311,6 +311,7 @@ func routes() http.Handler {
 	registerDraftRoutes(mux)
 	registerStudioRoutes(mux)
 	registerJivPoolRoutes(mux)
+	registerWorkbenchRoutes(mux)
 	registerV07Routes(mux)
 	registerGuideRoutes(mux)
 	registerPlanRoutes(mux)

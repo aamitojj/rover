@@ -73,9 +73,22 @@ func advanceDraft(root string, cp jivCheckpoint, answer string) error {
 	return saveJivCheckpoint(root, cp)
 }
 
-// One worker processes one draft at a time. Only completed text is committed.
+// Two workers process distinct tasks. Each task commits one draft at a time.
+// The free provider scheduler permits only one local inference at a time.
 // User-approved queued tasks survive restarts. No project or server is changed.
 func runDraftWorker(ctx context.Context) {
+	var workers sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			draftWorkerLoop(ctx)
+		}()
+	}
+	workers.Wait()
+}
+
+func draftWorkerLoop(ctx context.Context) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -100,7 +113,7 @@ func draftWorkerStep(ctx context.Context) bool {
 	draftMu.Lock()
 	var cp jivCheckpoint
 	for _, candidate := range draftList(root) {
-		if candidate.State == "queued" && len(candidate.Remaining) > 0 {
+		if candidate.State == "queued" && len(candidate.Remaining) > 0 && draftActive[candidate.Task] == nil {
 			cp = candidate
 			break
 		}

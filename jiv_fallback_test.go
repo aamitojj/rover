@@ -115,3 +115,27 @@ func TestFreeValidatedFallback(t *testing.T) {
 		t.Fatalf("invalid draft was not rejected: %q %q %v", answer, output, ok)
 	}
 }
+
+func TestFreeSlotIsolation(t *testing.T) {
+	release, ok := claimFreeSlot(&aiTarget{ConnID: "local:ollama"})
+	if !ok {
+		t.Fatal("first local slot unavailable")
+	}
+	defer release()
+	if _, ok := claimFreeSlot(&aiTarget{ConnID: "local:brain"}); ok {
+		t.Fatal("second local inference must not run concurrently")
+	}
+	cloud, ok := claimFreeSlot(&aiTarget{Cloud: true, ConnID: "test-cloud-1"})
+	if !ok {
+		t.Fatal("cloud must not be blocked by local inference")
+	}
+	defer cloud()
+	if _, ok := claimFreeSlot(&aiTarget{Cloud: true, ConnID: "test-cloud-1"}); ok {
+		t.Fatal("same cloud profile already busy")
+	}
+	other, ok := claimFreeSlot(&aiTarget{Cloud: true, ConnID: "test-cloud-2"})
+	if !ok {
+		t.Fatal("independent cloud profile blocked")
+	}
+	other()
+}

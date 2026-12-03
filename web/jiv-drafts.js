@@ -3,7 +3,7 @@ route(/^\/jiv-drafts$/, async () => {
   const v = view();
   const current = () => location.hash === "#/jiv-drafts";
   v.innerHTML = '<div class="head"><h1>Jiv draft queue</h1><a class="btn sm" href="#/command-center">Command Centre</a></div>' +
-    '<div class="card"><p>Free-only draft generation. Work resumes from the last saved draft when Rover restarts. Keep your PC powered on and awake. Drafts are not fact-checked or published.</p>' +
+    '<div class="card"><p>Free-only draft generation. Up to two independent queued tasks can progress concurrently when eligible providers are available; local inference is serialised. Work resumes from the last saved draft when Rover restarts. Keep your PC powered on and awake. Drafts are not fact-checked or published.</p>' +
     '<label for="draftInstruction">Writing instructions</label><textarea id="draftInstruction" rows="4" maxlength="4000" placeholder="Write a useful, original article for each topic."></textarea>' +
     '<label for="draftTopics">Topics (one per line, up to 100)</label><textarea id="draftTopics" rows="6"></textarea>' +
     '<label class="check"><input type="checkbox" id="draftCloud">Allow eligible free cloud AI to receive these instructions, topics and the previous draft. Leave off for local-only work.</label>' +
