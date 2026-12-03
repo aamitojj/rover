@@ -61,6 +61,9 @@ func provisionSite(j *Job, name, slug string, again bool) error {
 	if old != nil && !again {
 		return fmt.Errorf("a site with the id %q already exists", slug)
 	}
+	if p := findServer(&c, c.ActiveServer); p != nil && p.Engine == "lite" {
+		return provisionDirectSite(j, &c, p, old, name, slug)
+	}
 	api, err := newCoolify()
 	if err != nil {
 		return err
@@ -313,7 +316,7 @@ func deploySiteJobX(j *Job, slug, tarball string, files int, size int64, conf st
 	if site == nil {
 		return errors.New("unknown site")
 	}
-	if multiServer(site) {
+	if useTargetDeployment(&c, site) {
 		// v0.7: same release on every server of the project. Fast
 		// (changed-files-only) deploys are not used here because the
 		// servers may hold different live releases after a failure.
@@ -408,7 +411,7 @@ func activateRelease(slug, release string) error {
 	if site == nil {
 		return errors.New("unknown site")
 	}
-	if multiServer(site) {
+	if useTargetDeployment(&c, site) {
 		return activateAll(slug, release)
 	}
 	out, err := runRemoteOutput(context.Background(), activateScript(siteDir(slug), release, site.AppUUID, false, slug, nil))
@@ -573,4 +576,57 @@ cd "$BASE/releases"
 ls -1t | grep -v '^initial$' | tail -n +6 | xargs -r rm -rf --
 for f in "$BASE"/nginx-releases/*.conf; do r=$(basename "$f" .conf); [ "$r" = _default ] || [ -d "$BASE/releases/$r" ] || rm -f "$f"; done
 echo "live release: $(readlink "$BASE/html")"`, shellQuote(base), shellQuote(remoteTmp), release, shellQuote(site.AppUUID), strings.TrimRight(conf, "\n"), delim, funcs, def, pre, htpasswdScript(site), resync)
+}
+
+// useTargetDeployment also selects the engine-aware path for a single
+// Nginx Direct server; the legacy single-server path assumes Docker.
+func useTargetDeployment(c *Config, s *Site) bool {
+	if multiServer(s) {
+		return true
+	}
+	if s == nil {
+		return false
+	}
+	p := findServer(c, firstNonEmpty(s.Server, c.ActiveServer))
+	return p != nil && (p.Engine == "lite" || p.Kind == "thispc")
+}
+
+func provisionDirectSite(j *Job, c *Config, p *ServerProfile, old *Site, name, slug string) error {
+	if !validSlug(slug) {
+		return errors.New("invalid project id")
+	}
+	site := &Site{Slug: slug, Name: name, Server: p.ID, CreatedAt: time.Now().Format(time.RFC3339)}
+	if old != nil {
+		*site = *old
+		site.Server = p.ID
+		site.ProjectUUID, site.AppUUID, site.Release = "", "", ""
+		site.ConfMount = false
+		site.DomainLive, site.HTTPSActive = false, false
+	}
+	j.SetProgress(10, "Preparing Nginx Direct site")
+	rep, err := provisionReplica(j, c, site, p)
+	if err != nil {
+		return err
+	}
+	site.InstantURL = rep.InstantURL
+	err = withConfig(func(cfg *Config) error {
+		if cfg.ActiveServer != p.ID {
+			return errors.New("active server changed during setup; switch back and retry")
+		}
+		if x := findSite(cfg, slug); x != nil {
+			if old == nil {
+				return errors.New("project already exists")
+			}
+			*x = *site
+		} else {
+			cfg.Sites = append(cfg.Sites, site)
+		}
+		assignFolders(cfg)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	j.Logf("Nginx Direct site ready at %s (HTTP; HTTPS requires certificate setup).", site.InstantURL)
+	return nil
 }
