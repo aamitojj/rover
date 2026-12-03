@@ -178,8 +178,10 @@ var connectProfile = func(c *Config, p *ServerProfile) (*sshState, error) {
 func runnerFor(c *Config, p *ServerProfile) (runner, error) {
 	if p.ID == c.ActiveServer {
 		if !sshS.connected() {
-			if c.ManagedKey != "" && c.HostKey != "" {
-				_, _, _ = connectSSH("", "")
+			if (c.ManagedKey != "" || c.SSHKeyPath != "") && c.HostKey != "" {
+				if _, _, err := connectSSH("", ""); err != nil {
+					return nil, fmt.Errorf("reconnecting to %s: %w", p.Label, err)
+				}
 			}
 			if !sshS.connected() {
 				return nil, errNotConnected
@@ -768,9 +770,13 @@ var provisionReplica = func(j *Job, c *Config, s *Site, p *ServerProfile) (*Repl
 	base := remoteSitesRoot + "/" + s.Slug
 	if p.Engine == "lite" {
 		j.Logf("Setting up %s on %s (plain nginx)...", s.Name, p.Label)
-		out, err := runOut(r, liteSiteScript(base, s.Slug, liteHosts(s, p)))
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		w := &prefixWriter{j: j, prefix: "[" + p.Label + "] "}
+		err := r.Run(ctx, liteSiteScript(base, s.Slug, liteHosts(s, p)), w)
+		w.flush()
 		if err != nil {
-			return nil, fmt.Errorf("prepare %s: %v: %s", p.Label, err, strings.TrimSpace(out))
+			return nil, fmt.Errorf("prepare %s: %w (see the preceding SSH and nginx diagnostics)", p.Label, err)
 		}
 		return &Replica{InstantURL: "http://" + sslipHost(s.Slug, p.ServerIP)}, nil
 	}

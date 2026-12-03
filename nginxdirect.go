@@ -38,18 +38,22 @@ func apiSetServerEngine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Engine == "lite" {
-		if !sshS.connected() {
-			writeErr(w, errNotConnected)
+		c := snapshotConfig()
+		if id != c.ActiveServer || findServer(&c, id) == nil {
+			writeErr(w, errors.New("select the active SSH server before setting up Nginx"))
 			return
 		}
 		sid := id
 		j := newJob("nginx-install", func(j *Job) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			defer cancel()
-			out, err := runRemoteOutput(ctx, nginxInstallScript())
-			j.Logf("%s", out)
+			j.Logf("Checking SSH and existing Nginx installation on %s...", c.ServerIP)
+			r, err := runnerFor(&c, findServer(&c, sid))
 			if err != nil {
 				return err
+			}
+			if err := r.Run(ctx, nginxInstallScript(), j); err != nil {
+				return fmt.Errorf("Nginx setup: %w (see SSH output above)", err)
 			}
 			return withConfig(func(c *Config) error {
 				p := findServer(c, sid)
@@ -204,14 +208,22 @@ open_ports() {
   fi
 }
 
-install_nginx
-tune_1g
+if command -v nginx >/dev/null 2>&1; then
+  echo "Reusing installed nginx without rewriting its main configuration."
+else
+  install_nginx
+  tune_1g
+fi
 if ! nginx -t; then
-  echo "nginx -t failed after tuning; leaving the service as-is." >&2
+  echo "nginx -t failed; leaving the service as-is." >&2
   exit 1
 fi
-systemctl enable nginx 2>/dev/null || true
-systemctl restart nginx 2>/dev/null || service nginx restart 2>/dev/null || nginx
+if systemctl is-active --quiet nginx; then
+  echo "Existing nginx service is running; no restart needed."
+else
+  systemctl enable nginx 2>/dev/null || true
+  systemctl start nginx || service nginx start || nginx
+fi
 open_ports
 swap_advice
 echo ok
