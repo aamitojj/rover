@@ -139,7 +139,11 @@ func main() {
 			log.Printf("native window failed: %v; falling back to the browser", err)
 			appMode, appModeReason = modeBrowser, "the Rover window could not be created: "+err.Error()
 		} else {
-			shutdown() // window closed by the user
+			if overnightDraftsPending() {
+				go idleWatchdog(15 * time.Minute)
+				select {}
+			}
+			shutdown()
 			return
 		}
 	}

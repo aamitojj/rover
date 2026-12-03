@@ -3,10 +3,11 @@ route(/^\/jiv-drafts$/, async () => {
   const v = view();
   const current = () => location.hash === "#/jiv-drafts";
   v.innerHTML = '<div class="head"><h1>Jiv draft queue</h1><a class="btn sm" href="#/command-center">Command Centre</a></div>' +
-    '<div class="card"><p>Free-only draft generation. Work resumes from the last saved draft when Rover restarts. Keep Rover running and your PC awake. Drafts are not fact-checked or published.</p>' +
+    '<div class="card"><p>Free-only draft generation. Work resumes from the last saved draft when Rover restarts. Keep your PC powered on and awake. Drafts are not fact-checked or published.</p>' +
     '<label for="draftInstruction">Writing instructions</label><textarea id="draftInstruction" rows="4" maxlength="4000" placeholder="Write a useful, original article for each topic."></textarea>' +
     '<label for="draftTopics">Topics (one per line, up to 100)</label><textarea id="draftTopics" rows="6"></textarea>' +
     '<label class="check"><input type="checkbox" id="draftCloud">Allow eligible free cloud AI to receive these instructions, topics and the previous draft. Leave off for local-only work.</label>' +
+    '<label class="check"><input type="checkbox" id="draftOvernight">Keep Rover running in the background for this task after closing its window. Reopen Rover to manage it; Quit stops the process.</label>' +
     '<div class="row"><button class="primary" id="draftStart">Queue drafts</button><button id="draftRefresh">Refresh</button></div><p class="small muted" id="draftNotice" role="status"></p></div><div id="draftList"></div>';
   const list = v.querySelector("#draftList");
   const notice = v.querySelector("#draftNotice");
@@ -26,7 +27,7 @@ route(/^\/jiv-drafts$/, async () => {
         heading.textContent = task.instruction.slice(0, 120);
         card.append(heading);
         const status = document.createElement("p");
-        status.textContent = task.state + " · " + completed.length + "/" + (completed.length + remaining.length) + " drafts saved";
+        status.textContent = task.state + " · " + completed.length + "/" + (completed.length + remaining.length) + " drafts saved" + (task.keep_running ? " · Overnight enabled" : "");
         card.append(status);
         const progress = document.createElement("progress");
         progress.max = completed.length + remaining.length || 1;
@@ -77,7 +78,7 @@ route(/^\/jiv-drafts$/, async () => {
     try {
       const instruction = v.querySelector("#draftInstruction").value.trim();
       const topics = v.querySelector("#draftTopics").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-      await api("POST", "/api/jiv/drafts", {instruction, topics, cloud:v.querySelector("#draftCloud").checked});
+      await api("POST", "/api/jiv/drafts", {instruction, topics, cloud:v.querySelector("#draftCloud").checked, keep_running:v.querySelector("#draftOvernight").checked});
       notice.textContent = "Task saved. Jiv will process it when an eligible model is available.";
       await refresh();
     } catch (err) { notice.textContent = err.message; }
