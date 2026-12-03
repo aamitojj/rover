@@ -1,5 +1,5 @@
 {
-  "version": "0.10.0-beta.2",
+  "version": "0.10.0-beta.3",
   "prerelease": true,
-  "notes": "Crimson interface, persistent drafting and overnight task recovery, free AI profile pool, two concurrent drafting workers, Project Studio and Workbench with reviewed multi-file edits and ZIP export, Wikipedia reference research, static SEO audits and local AI interpretation of GA4/Search Console samples. Automated tests and Windows compilation passed for the consolidated update. Preview: live Windows runtime and connected-provider testing remain outstanding; research is not independent fact verification and project edits require review."
+  "notes": "Fix Nginx Direct first-project provisioning and single-server publish/rollback routing without Coolify credentials. Regression tests, Go validation and Windows installer build passed. Live Oracle deployment remains unverified; other hosting management paths are not covered by this fix."
 }
