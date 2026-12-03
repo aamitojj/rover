@@ -8,7 +8,7 @@ func TestSingleDirectUsesTargetDeployment(t *testing.T) {
 		{ID: "coolify"},
 	}}
 	for _, tc := range []struct {
-		id string
+		id   string
 		want bool
 	}{
 		{"nginx", true},
