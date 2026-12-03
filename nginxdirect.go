@@ -96,8 +96,9 @@ func apiCertbot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errors.New("this project has no domain yet"))
 		return
 	}
-	if !sshS.connected() {
-		writeErr(w, errNotConnected)
+	p := hostingProfile(&c, s)
+	if p == nil || p.Engine != "lite" {
+		writeErr(w, errors.New("Certbot setup is only supported for Nginx Direct projects"))
 		return
 	}
 	email := firstNonEmpty(c.AdminEmail, "admin@"+s.Domain)
@@ -105,10 +106,17 @@ func apiCertbot(w http.ResponseWriter, r *http.Request) {
 	j := newJob("certbot", func(j *Job) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		out, err := runRemoteOutput(ctx, certbotScript(s.Slug, email, hosts))
-		j.Logf("%s", out)
+		r, err := runnerFor(&c, p)
 		if err != nil {
 			return err
+		}
+		if err := r.Run(ctx, certbotScript(s.Slug, email, hosts), j); err != nil {
+			return err
+		}
+		for _, h := range hosts {
+			if err := tlsCheck(h); err != nil {
+				return fmt.Errorf("certificate command completed, but HTTPS verification failed for %s: %w", h, err)
+			}
 		}
 		_ = withConfig(func(c *Config) error {
 			if st := findSite(c, slug); st != nil {

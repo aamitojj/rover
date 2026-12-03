@@ -159,7 +159,7 @@ func siteHosts(s *Site) []string {
 
 func domainTick(now time.Time) {
 	c := snapshotConfig()
-	if c.CoolifyToken == "" {
+	if c.CoolifyToken == "" && !activeDirectEngine(&c) {
 		return
 	}
 	for _, s := range c.Sites {
@@ -379,7 +379,7 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 		switch {
 		case c.ServerIP == "":
 			stage = "no_server"
-		case c.CoolifyToken == "" && c.CoolifyURL == "":
+		case c.CoolifyToken == "" && c.CoolifyURL == "" && !activeDirectEngine(&c):
 			stage = "no_engine"
 		case !sshS.connected():
 			stage = "disconnected"

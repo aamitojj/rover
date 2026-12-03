@@ -408,10 +408,7 @@ func routes() http.Handler {
 			writeErr(w, err)
 			return
 		}
-		api, err := newCoolify()
-		if err == nil {
-			err = api.Deploy(s.AppUUID)
-		}
+		err = restartHostedSite(s)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -622,23 +619,34 @@ func apiSites(w http.ResponseWriter, r *http.Request) {
 	rows := make([]row, 0, len(c.Sites))
 	status := map[string]CApp{}
 	apiErr := ""
-	if api, err := newCoolify(); err == nil {
-		if apps, err := api.Applications(); err == nil {
-			for _, a := range apps {
-				status[a.UUID] = a
+	if !activeDirectEngine(&c) {
+		if api, err := newCoolify(); err == nil {
+			if apps, err := api.Applications(); err == nil {
+				for _, a := range apps {
+					status[a.UUID] = a
+				}
+			} else {
+				apiErr = err.Error()
 			}
 		} else {
 			apiErr = err.Error()
 		}
-	} else {
-		apiErr = err.Error()
 	}
 	for _, s := range c.Sites {
 		a, ok := status[s.AppUUID]
 		st := "unknown"
-		if ok {
+		if p := hostingProfile(&c, s); p != nil && (p.Engine == "lite" || p.Kind == "thispc") {
+			st = "awaiting health check"
+			if h, exists := health[s.Slug]; exists {
+				if h.OK {
+					st = "running (HTTP health check)"
+				} else {
+					st = "degraded (HTTP health check)"
+				}
+			}
+		} else if ok {
 			st = a.Status
-		} else if apiErr == "" {
+		} else if apiErr == "" && !activeDirectEngine(&c) && onActive(&c, s) {
 			st = "missing in Coolify"
 		}
 		sc := *s
@@ -682,8 +690,16 @@ func apiCreateSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !sshS.connected() {
-		writeErr(w, errNotConnected)
-		return
+		c := snapshotConfig()
+		if p := findServer(&c, c.ActiveServer); p != nil && p.Engine == "lite" {
+			if _, err := runnerFor(&c, p); err != nil {
+				writeErr(w, err)
+				return
+			}
+		} else {
+			writeErr(w, errNotConnected)
+			return
+		}
 	}
 	j := newJob("create", func(j *Job) error { return createSiteJob(j, req.Name, req.Slug) })
 	writeJSON(w, 200, map[string]any{"job": j.ID, "slug": req.Slug})
@@ -908,33 +924,10 @@ func apiApplyDomain(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	api, err := newCoolify()
+	domains, err := applyDomainNow(slug, req.Force)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	domains := "https://" + s.Domain
-	if s.IncludeWWW {
-		domains += ",https://www." + s.Domain
-	}
-	if s.InstantURL != "" {
-		domains += "," + s.InstantURL // keep the free address working too
-	}
-	if err := api.SetDomains(s.AppUUID, domains, req.Force); err != nil {
-		writeErr(w, err)
-		return
-	}
-	// Redeploy so Coolify regenerates the proxy (Traefik) labels; the proxy
-	// then requests a Let's Encrypt certificate automatically.
-	if err := api.Deploy(s.AppUUID); err != nil {
-		writeErr(w, err)
-		return
-	}
-	_ = withConfig(func(c *Config) error {
-		if x := findSite(c, slug); x != nil {
-			x.DomainLive, x.PendingNS = true, nil
-		}
-		return nil
-	})
 	writeJSON(w, 200, map[string]any{"ok": true, "domains": domains})
 }

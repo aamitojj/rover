@@ -320,6 +320,9 @@ func deploySiteJobX(j *Job, slug, tarball string, files int, size int64, conf st
 		// v0.7: same release on every server of the project. Fast
 		// (changed-files-only) deploys are not used here because the
 		// servers may hold different live releases after a failure.
+		if inc != nil {
+			return errors.New("target deployment requires a complete archive, not a changed-files-only archive")
+		}
 		return deployToAll(j, slug, tarball, files, size, conf)
 	}
 	_, user, _, err := sshS.get()
@@ -436,7 +439,7 @@ func activateScript(base, release, app string, lite bool, slug string, hosts []s
 		funcs = liteShellFuncs(slug)
 		def = strings.TrimRight(liteConf(defaultNginxConf(), slug, base, hosts), "\n")
 		// Older releases hold the container form of the rules: convert on the fly.
-		install = `hp_conf_install "$CONF" >/dev/null`
+		install = `hp_conf_install "$CONF"`
 	}
 	return fmt.Sprintf(`set -e
 BASE=%[1]s
@@ -454,7 +457,7 @@ if [ -d "$BASE/nginx" ]; then
 fi
 ln -sfn "releases/%[2]s" "$BASE/html.new"
 mv -Tf "$BASE/html.new" "$BASE/html" 2>/dev/null || { rm -f "$BASE/html.new" "$BASE/html"; ln -s "releases/%[2]s" "$BASE/html"; }
-hp_reload >/dev/null
+hp_reload
 echo ok`, shellQuote(base), release, shellQuote(app), funcs, def, delim, install)
 }
 

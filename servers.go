@@ -350,7 +350,7 @@ func moveSiteJob(j *Job, slug, target string) error {
 		return fmt.Errorf("could not connect to the new server with Rover's key (%v). Open Settings > Server, connect once with the password, then try again", err)
 	}
 	c := snapshotConfig()
-	if c.CoolifyToken == "" {
+	if c.CoolifyToken == "" && !activeDirectEngine(&c) {
 		return errors.New("the hosting engine is not set up on that server yet. Open Settings > Server and click Set up, then try again")
 	}
 	s := findSite(&c, slug)

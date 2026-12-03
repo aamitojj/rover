@@ -289,13 +289,16 @@ func deployToAll(j *Job, slug, tarball string, files int, size int64, conf strin
 	if s == nil {
 		return errors.New("unknown site")
 	}
-	return deployToTargets(j, &c, s, siteServerIDs(s), tarball, files, size, conf, releaseName(), false)
+	return deployToTargets(j, &c, s, resolvedHostingIDs(&c, s), tarball, files, size, conf, releaseName(), false)
 }
 
 // deployToTargets sends the files to the given servers (phase 1), then
 // switches each server that received them (phase 2). resync re-publishes an
 // existing release name (Retry).
 func deployToTargets(j *Job, c *Config, s *Site, ids []string, tarball string, files int, size int64, conf, release string, resync bool) error {
+	if len(ids) == 0 {
+		return errors.New("no hosting server assigned to this project")
+	}
 	ctx := context.Background()
 	type slot struct {
 		id, label string
@@ -555,7 +558,10 @@ func activateAll(slug, release string) error {
 	if s == nil {
 		return errors.New("unknown site")
 	}
-	ids := siteServerIDs(s)
+	ids := resolvedHostingIDs(&c, s)
+	if len(ids) == 0 {
+		return errors.New("no hosting server assigned to this project")
+	}
 	errs := make([]error, len(ids))
 	var wg sync.WaitGroup
 	for i, id := range ids {
