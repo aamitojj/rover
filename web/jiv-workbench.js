@@ -1,0 +1,123 @@
+"use strict";
+route(/^\/jiv-workbench$/, async () => {
+  const v = view();
+  v.innerHTML = '<div class="head"><h1>Jiv Workbench</h1><a class="btn sm" href="#/command-center">Command Centre</a></div>' +
+    '<div class="card"><h2>Project batch editing</h2><p>Generate changes locally for up to eight selected or new files, review all replacements, then export an isolated ZIP. No deployment or shell execution.</p><label>Project<select id="wbProject"></select></label><button id="wbLoad">List eligible files</button><label>Existing files (Ctrl-click to select several)<select id="wbFiles" multiple size="6"></select></label><label>New file paths, one per line (optional)<textarea id="wbNew" rows="3"></textarea></label><label>Instructions<textarea id="wbInstruction" rows="5" maxlength="4000"></textarea></label><div class="row"><button id="wbPropose" class="primary">Generate batch</button><button id="wbSEO">SEO audit</button><button id="wbGoogle">Google analytics insights</button></div><p id="wbStatus" role="status"></p><div id="wbResult"></div></div>' +
+    '<div class="card"><h2>Public reference research</h2><p>Search Wikipedia introductions as starting references. Your query is sent to Wikipedia; do not include private information. Local AI can summarise the extracts, but primary-source verification is still required.</p><label>Public topic<input id="wbQuery" maxlength="300"></label><label class="check"><input id="wbSummarize" type="checkbox">Summarise using local AI</label><button id="wbResearch">Find references</button><div id="wbSources"></div></div>';
+  const e = id => v.querySelector("#" + id);
+  const project = e("wbProject"), status = e("wbStatus"), result = e("wbResult");
+  const alive = () => location.hash === "#/jiv-workbench" && status.isConnected;
+  const endpoint = suffix => "/api/jiv/workbench/" + encodeURIComponent(project.value) + "/" + suffix;
+  let running = false;
+  const work = async (label, fn) => {
+    if (running || !alive()) return;
+    running = true;
+    project.disabled = true;
+    for (const b of v.querySelectorAll("button")) b.disabled = true;
+    status.textContent = label;
+    try { await fn(); if (alive()) status.textContent = "Ready."; }
+    catch (err) { if (alive()) status.textContent = err.message; }
+    finally {
+      running = false;
+      if (alive()) {
+        project.disabled = false;
+        for (const b of v.querySelectorAll("button")) b.disabled = false;
+      }
+    }
+  };
+  const put = (parent, tag, text) => {
+    const n = document.createElement(tag);
+    n.textContent = text;
+    parent.append(n);
+    return n;
+  };
+  const pre = (parent, value) => {
+    const n = put(parent, "pre", typeof value === "string" ? value : JSON.stringify(value, null, 2));
+    n.style.maxHeight = "320px"; n.style.overflow = "auto"; n.style.whiteSpace = "pre-wrap";
+    return n;
+  };
+  const option = (select, value, label) => {
+    const o = document.createElement("option"); o.value = value; o.textContent = label; select.append(o);
+  };
+  project.onchange = () => { e("wbFiles").replaceChildren(); result.replaceChildren(); };
+  e("wbLoad").onclick = () => work("Loading eligible files…", async () => {
+    if (!project.value) throw new Error("Choose a project");
+    const d = await api("GET", "/api/jiv/studio/" + encodeURIComponent(project.value) + "/scan");
+    if (!alive()) return;
+    e("wbFiles").replaceChildren();
+    for (const name of d.files || []) option(e("wbFiles"), name, name);
+  });
+  e("wbPropose").onclick = () => work("Generating local proposals; keep this page open…", async () => {
+    if (!project.value) throw new Error("Choose a project");
+    result.replaceChildren();
+    const d = await api("POST", endpoint("propose"), {
+      files:Array.from(e("wbFiles").selectedOptions, o=>o.value),
+      new_files:e("wbNew").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),
+      instruction:e("wbInstruction").value.trim()
+    });
+    if (!alive()) return;
+    put(result, "p", "Before: " + JSON.stringify(d.before) + " · After: " + JSON.stringify(d.after));
+    for (const edit of d.edits) {
+      const detail = document.createElement("details");
+      put(detail, "summary", (edit.create ? "New: " : "Edit: ") + edit.file);
+      if (!edit.create) { put(detail, "h4", "Original"); pre(detail, edit.original); }
+      put(detail, "h4", "Replacement"); pre(detail, edit.replacement);
+      result.append(detail);
+    }
+    if (d.blocked) { put(result, "p", d.blocked); return; }
+    const b = put(result, "button", "Approve all and export ZIP");
+    b.onclick = () => work("Rechecking the snapshot and exporting…", async () => {
+      if (!window.confirm("Export all reviewed changes? This will not deploy anything.")) return;
+      const res = await fetch(endpoint("export"), {method:"POST",headers:{"X-Rover":"1","Content-Type":"application/json"},body:JSON.stringify({manifest:d.manifest,edits:d.edits.map(({file,sha256,replacement,create})=>({file,sha256,replacement,create}))})});
+      if (!res.ok) throw new Error((await res.json()).error || "Export failed");
+      const url = URL.createObjectURL(await res.blob()), a = document.createElement("a");
+      a.href = url; a.download = "rover-jiv-batch.zip"; document.body.append(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    });
+  });
+  e("wbSEO").onclick = () => work("Auditing static HTML…", async () => {
+    if (!project.value) throw new Error("Choose a project");
+    const d = await api("GET", endpoint("seo"));
+    if (!alive()) return;
+    result.replaceChildren();
+    put(result, "p", d.note + " Pages inspected: " + d.pages.length + "; skipped: " + d.skipped);
+    for (const p of d.pages) {
+      if (!p.findings.length) continue;
+      const detail = document.createElement("details");
+      put(detail, "summary", p.file + " · " + p.findings.length + " findings");
+      pre(detail, p);
+      const b = put(detail, "button", "Use these findings as editing instructions");
+      b.onclick = () => { e("wbInstruction").value = "Review " + p.file + ": " + p.findings.join("; ") + ". Improve only supported findings. Do not invent facts or URLs."; };
+      result.append(detail);
+    }
+  });
+  e("wbGoogle").onclick = () => work("Retrieving assigned Google reports and local analysis…", async () => {
+    if (!project.value) throw new Error("Choose a project");
+    const d = await api("POST", endpoint("google"), {analyze:true});
+    if (!alive()) return;
+    result.replaceChildren(); put(result, "p", d.note); pre(result, d.observations);
+    if (d.analysis) pre(result, d.analysis);
+    if (d.analysis_error) put(result, "p", d.analysis_error);
+  });
+  e("wbResearch").onclick = () => work("Fetching public references…", async () => {
+    const d = await api("POST", "/api/jiv/research", {query:e("wbQuery").value.trim(),summarize:e("wbSummarize").checked});
+    if (!alive()) return;
+    const sources = e("wbSources"); sources.replaceChildren();
+    put(sources, "p", d.note);
+    for (const [i,s] of d.sources.entries()) {
+      put(sources, "h3", (i+1) + ". " + s.title);
+      put(sources, "p", s.url);
+      put(sources, "p", s.extract);
+    }
+    if (!d.sources.length) put(sources, "p", "No matching extracts returned.");
+    if (d.analysis) pre(sources, d.analysis);
+    if (d.analysis_error) put(sources, "p", d.analysis_error);
+  });
+  try {
+    const d = await api("GET", "/api/sites");
+    if (!alive()) return;
+    for (const s of d.sites || (Array.isArray(d) ? d : [])) {
+      if (s.slug && !s.archived) option(project, s.slug, s.name || s.slug);
+    }
+  } catch (err) { if (alive()) status.textContent = err.message; }
+}, "jiv");

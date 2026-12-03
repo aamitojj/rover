@@ -21,6 +21,29 @@ var freeCooldown = struct {
 	until map[string]time.Time
 }{until: map[string]time.Time{}}
 
+var freeSlots = struct {
+	sync.Mutex
+	busy map[string]bool
+}{busy: map[string]bool{}}
+
+func claimFreeSlot(t *aiTarget) (func(), bool) {
+	key := "local"
+	if t.Cloud {
+		key = "cloud:" + t.ConnID
+	}
+	freeSlots.Lock()
+	defer freeSlots.Unlock()
+	if freeSlots.busy[key] {
+		return nil, false
+	}
+	freeSlots.busy[key] = true
+	return func() {
+		freeSlots.Lock()
+		delete(freeSlots.busy, key)
+		freeSlots.Unlock()
+	}, true
+}
+
 func freeAvailable(key string) bool {
 	freeCooldown.Lock()
 	defer freeCooldown.Unlock()
@@ -139,6 +162,10 @@ func freeStreamValidated(ctx context.Context, targets []*aiTarget, build func(*a
 		if !freeAvailable(t.ConnID) {
 			continue
 		}
+		release, claimed := claimFreeSlot(t)
+		if !claimed {
+			continue
+		}
 		send(map[string]any{"t": "status", "v": "Trying " + t.Label + " (free-only routing)"})
 		attempt, cancel := context.WithTimeout(ctx, freeAttemptTimeout(t.Cloud))
 		var full strings.Builder
@@ -160,6 +187,7 @@ func freeStreamValidated(ctx context.Context, targets []*aiTarget, build func(*a
 		})
 		cancel()
 		if ctx.Err() != nil {
+			release()
 			return "", nil, false
 		}
 		if err == nil && (oversize || (validate != nil && !validate(full.String(), calls))) {
@@ -173,10 +201,12 @@ func freeStreamValidated(ctx context.Context, targets []*aiTarget, build func(*a
 			}
 			recordAIUsage(t.ConnID, false, limited)
 			freePause(t.ConnID, err)
+			release()
 			send(map[string]any{"t": "note", "v": t.Label + " unavailable; switching to the next eligible free model."})
 			continue
 		}
 		recordAIUsage(t.ConnID, true, false)
+		release()
 		mode := "local"
 		if t.Cloud {
 			mode = "cloud"
