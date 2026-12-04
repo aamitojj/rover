@@ -46,6 +46,7 @@ func backgroundOn(c *Config) bool { return c.BackgroundChecks == nil || *c.Backg
 type bgState struct {
 	mu           sync.Mutex
 	lastConnect  time.Time
+	connectFails int
 	lastDomain   map[string]time.Time
 	health       map[string]bool // last known up/down
 	lastHealth   time.Time
@@ -57,6 +58,21 @@ type bgState struct {
 var bg = &bgState{lastDomain: map[string]time.Time{}, health: map[string]bool{}, watchSig: map[string]string{}, watchPending: map[string]string{}, watchBusy: map[string]bool{}}
 
 func startBackground(ctx context.Context) {
+	go func() {
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		for {
+			c := snapshotConfig()
+			if backgroundOn(&c) {
+				bgReconnect(&c, time.Now())
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	go func() {
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
@@ -79,7 +95,6 @@ func backgroundTick(ctx context.Context, now time.Time) {
 	if !backgroundOn(&c) {
 		return
 	}
-	bgReconnect(&c, now)
 	commitPollTick(ctx, now)
 	domainTick(now)
 	httpsTick()
@@ -99,14 +114,23 @@ func backgroundTick(ctx context.Context, now time.Time) {
 
 // bgReconnect re-opens SSH with a saved key and pinned host (never a password).
 func bgReconnect(c *Config, now time.Time) {
-	if sshS.connected() || (c.ManagedKey == "" && c.SSHKeyPath == "") || c.ServerIP == "" || c.HostKey == "" {
+	_, paused := sshS.diagnostic()
+	if sshS.connected() {
+		bg.connectFails = 0
 		return
 	}
-	if now.Sub(bg.lastConnect) < 2*time.Minute {
+	if paused || (c.ManagedKey == "" && c.SSHKeyPath == "") || c.ServerIP == "" || c.HostKey == "" {
+		return
+	}
+	if now.Sub(bg.lastConnect) < sshRetryDelay(bg.connectFails) {
 		return
 	}
 	bg.lastConnect = now
-	_, _, _ = connectSSH("", "")
+	if err := reconnectSavedSSH(*c); err != nil {
+		bg.connectFails++
+	} else {
+		bg.connectFails = 0
+	}
 }
 
 // applyDomainNow points the site's Coolify app at its domain(s) and redeploys
@@ -384,7 +408,9 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 		case !sshS.connected():
 			stage = "disconnected"
 		}
+		sshError, sshPaused := sshS.diagnostic()
 		writeJSON(w, 200, map[string]any{
+			"ssh_error": sshError, "ssh_paused": sshPaused,
 			"version": Version, "app_mode": appMode, "app_mode_reason": appModeReason, "stage": stage,
 			"server_ip": c.ServerIP, "ssh_connected": sshS.connected(), "managed_key": c.ManagedKey != "", "uses_key_file": c.SSHKeyPath != "",
 			"coolify_url": c.CoolifyURL, "token_set": c.CoolifyToken != "", "admin_email": c.AdminEmail, "admin_password_set": c.AdminPassword != "",

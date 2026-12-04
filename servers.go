@@ -159,6 +159,11 @@ func onActive(c *Config, s *Site) bool {
 // activateServer makes profile id the active server and tries to connect
 // with Rover's own key (no password). It never deletes anything.
 func activateServer(id string) error {
+	sshConnectMu.Lock()
+	defer sshConnectMu.Unlock()
+	if c := snapshotConfig(); c.ActiveServer == id && sshS.connected() {
+		return nil
+	}
 	err := withConfig(func(c *Config) error {
 		p := findServer(c, id)
 		if p == nil {

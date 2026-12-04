@@ -321,10 +321,18 @@ func routes() http.Handler {
 	mux.HandleFunc("POST /api/server", apiSaveServer)
 	mux.HandleFunc("POST /api/ssh/connect", apiSSHConnect)
 	mux.HandleFunc("POST /api/ssh/disconnect", func(w http.ResponseWriter, r *http.Request) {
+		sshConnectMu.Lock()
+		defer sshConnectMu.Unlock()
 		sshS.close()
+		sshS.mu.Lock()
+		sshS.paused = true
+		sshS.lastError = "Manually disconnected"
+		sshS.mu.Unlock()
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/ssh/forget-hostkey", func(w http.ResponseWriter, r *http.Request) {
+		sshConnectMu.Lock()
+		defer sshConnectMu.Unlock()
 		_ = withConfig(func(c *Config) error { c.HostKey = ""; return nil })
 		sshS.close()
 		writeJSON(w, 200, map[string]any{"ok": true})
@@ -497,17 +505,25 @@ func apiSaveServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_ = withConfig(func(c *Config) error {
-		if c.ServerIP != req.IP {
-			c.HostKey = "" // new server: pin its key on next connect
+	sshConnectMu.Lock()
+	defer sshConnectMu.Unlock()
+	old := snapshotConfig()
+	if err := withConfig(func(c *Config) error {
+		if c.ServerIP != req.IP || c.SSHPort != req.Port {
+			c.HostKey = "" // new endpoint: pin its key on next connect
 		}
 		c.ServerIP, c.SSHPort, c.SSHUser, c.SSHKeyPath = req.IP, req.Port, strings.TrimSpace(req.User), req.KeyPath
 		if c.CoolifyURL == "" || strings.Contains(c.CoolifyURL, ":8000") {
 			c.CoolifyURL = "http://" + req.IP + ":8000"
 		}
 		return nil
-	})
-	sshS.close()
+	}); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if !sameSSHServer(old, snapshotConfig()) {
+		sshS.close()
+	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
