@@ -1,5 +1,5 @@
 {
-  "version": "0.10.0-beta.3",
+  "version": "0.10.0-beta.4",
   "prerelease": true,
-  "notes": "Fix Nginx Direct first-project provisioning and single-server publish/rollback routing without Coolify credentials. Regression tests, Go validation and Windows installer build passed. Live Oracle deployment remains unverified; other hosting management paths are not covered by this fix."
+  "notes": "Nginx Direct compatibility: optional preview TLS, saved-key reconnect, detailed SSH diagnostics, engine-aware restart and domain routing, full archive redeployment to prevent missing files, hosting status fixes and HTTPS verification. Automated tests and Windows build passed. Live Oracle publishing, direct project deletion and per-site traffic logs remain outstanding."
 }
