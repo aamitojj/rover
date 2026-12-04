@@ -177,7 +177,7 @@ async function refreshOverview() {
   u.textContent = ov.unread; u.classList.toggle("hidden", !ov.unread);
   const b = $("#banner");
   if (ov.stage === "disconnected") {
-    b.innerHTML = `<span>&#9888;</span><span class="grow">Not connected to your server (${esc(ov.server_ip)}). Deploys and domain changes need the connection.</span><button class="sm primary" id="reconnect">Reconnect</button>`;
+    b.innerHTML = `<span>&#9888;</span><span class="grow">SSH disconnected (${esc(ov.server_ip)}). This does not necessarily mean the server is offline. ${esc(ov.ssh_error || (ov.ssh_paused ? "Manually disconnected." : "Rover will retry with a saved key when available."))}</span><button class="sm primary" id="reconnect">Reconnect</button>`;
     b.classList.remove("hidden");
     $("#reconnect").onclick = (e) => reconnect(e.target);
   } else b.classList.add("hidden");

@@ -20,13 +20,49 @@ import (
 // sshState holds the live SSH connection. The SSH password / key passphrase is
 // only kept in memory for this session and never written to disk.
 type sshState struct {
-	mu       sync.Mutex
-	client   *ssh.Client
-	user     string
-	password string // used for sudo when the SSH user is not root
+	mu        sync.Mutex
+	client    *ssh.Client
+	user      string
+	password  string // used for sudo when the SSH user is not root
+	lastError string
+	paused    bool
 }
 
 var sshS = &sshState{}
+var sshConnectMu sync.Mutex
+
+// Dial deadlines cover both TCP establishment and the SSH handshake.
+func dialSSHBounded(addr string, conf *ssh.ClientConfig) (*ssh.Client, error) {
+	timeout := conf.Timeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	conn, err := net.DialTimeout("tcp", addr, timeout)
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, conf)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		cc.Close()
+		return nil, err
+	}
+	return ssh.NewClient(cc, chans, reqs), nil
+}
+
+func sameSSHServer(a, b Config) bool {
+	return a.ActiveServer == b.ActiveServer && a.ServerIP == b.ServerIP &&
+		a.SSHPort == b.SSHPort && a.SSHUser == b.SSHUser &&
+		a.SSHKeyPath == b.SSHKeyPath && a.HostKey == b.HostKey
+}
+
 
 var errNotConnected = errors.New("not connected to the server over SSH: open Setup and click Connect (your SSH password is only kept in memory for this session)")
 
@@ -45,6 +81,36 @@ func (s *sshState) connected() bool {
 	return s.client != nil
 }
 
+func (s *sshState) diagnostic() (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastError, s.paused
+}
+
+func (s *sshState) setDiagnostic(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil {
+		s.lastError = ""
+	} else {
+		s.lastError = err.Error()
+	}
+}
+
+// Invalidate only the failed connection, never a newer replacement.
+func (s *sshState) invalidate(client *ssh.Client, err error) {
+	s.mu.Lock()
+	if s.client != client {
+		s.mu.Unlock()
+		return
+	}
+	s.client = nil
+	s.password = ""
+	s.lastError = err.Error()
+	s.mu.Unlock()
+	_ = client.Close()
+}
+
 func (s *sshState) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -58,6 +124,35 @@ func (s *sshState) close() {
 // connectSSH dials the server. Host key is pinned on first use (TOFU) and
 // verified on every later connection.
 func connectSSH(password, passphrase string) (fingerprint string, firstTime bool, err error) {
+	sshConnectMu.Lock()
+	defer sshConnectMu.Unlock()
+	return connectSSHLocked(password, passphrase)
+}
+
+// Automatic reconnect never trusts a new host or prompts for credentials.
+func reconnectSavedSSH(expected Config) error {
+	sshConnectMu.Lock()
+	defer sshConnectMu.Unlock()
+	current := snapshotConfig()
+	if !sameSSHServer(expected, current) {
+		return errors.New("server selection changed; retry on the selected server")
+	}
+	_, paused := sshS.diagnostic()
+	if paused {
+		return errors.New("SSH was manually disconnected; click Connect to resume")
+	}
+	if sshS.connected() {
+		return nil
+	}
+	if current.HostKey == "" || (current.ManagedKey == "" && current.SSHKeyPath == "") {
+		return errNotConnected
+	}
+	_, _, err := connectSSHLocked("", "")
+	sshS.setDiagnostic(err)
+	return err
+}
+
+func connectSSHLocked(password, passphrase string) (fingerprint string, firstTime bool, err error) {
 	c := snapshotConfig()
 	if c.ServerIP == "" || c.SSHUser == "" {
 		return "", false, errors.New("enter the server IP and SSH user first")
@@ -125,21 +220,40 @@ func connectSSH(password, passphrase string) (fingerprint string, firstTime bool
 		HostKeyCallback: hostKeyCB,
 		Timeout:         15 * time.Second,
 	}
-	addr := net.JoinHostPort(c.ServerIP, strconv.Itoa(c.SSHPort))
-	client, err := ssh.Dial("tcp", addr, conf)
+	port := c.SSHPort
+	if port == 0 {
+		port = 22
+	}
+	addr := net.JoinHostPort(c.ServerIP, strconv.Itoa(port))
+	client, err := dialSSHBounded(addr, conf)
 	if err != nil {
 		return "", false, fmt.Errorf("SSH connection to %s failed: %w", addr, err)
+	}
+	if !sameSSHServer(c, snapshotConfig()) {
+		client.Close()
+		return "", false, errors.New("server settings changed during SSH login; retry")
 	}
 	if pinned == "" && seenKey != nil {
 		firstTime = true
 		line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(seenKey)))
-		_ = withConfig(func(c *Config) error { c.HostKey = line; return nil })
+		if err := withConfig(func(now *Config) error {
+			if !sameSSHServer(c, *now) {
+				return errors.New("server settings changed before saving host key")
+			}
+			now.HostKey = line
+			return nil
+		}); err != nil {
+			client.Close()
+			return "", false, err
+		}
 	}
 	sshS.close()
 	sshS.mu.Lock()
 	sshS.client = client
 	sshS.user = c.SSHUser
 	sshS.password = password
+	sshS.lastError = ""
+	sshS.paused = false
 	sshS.mu.Unlock()
 	go keepAliveOn(sshS, client)
 	if seenKey != nil {
@@ -149,15 +263,30 @@ func connectSSH(password, passphrase string) (fingerprint string, firstTime bool
 }
 
 func keepAliveOn(st *sshState, c *ssh.Client) {
-	t := time.NewTicker(30 * time.Second)
+	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
 	for range t.C {
-		if _, _, err := c.SendRequest("keepalive@openssh.com", true, nil); err != nil {
-			st.mu.Lock()
-			if st.client == c {
-				st.client = nil
+		st.mu.Lock()
+		current := st.client == c
+		st.mu.Unlock()
+		if !current {
+			return
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, _, err := c.SendRequest("keepalive@openssh.com", true, nil)
+			done <- err
+		}()
+		timer := time.NewTimer(12 * time.Second)
+		select {
+		case err := <-done:
+			timer.Stop()
+			if err != nil {
+				st.invalidate(c, fmt.Errorf("SSH heartbeat failed: %w", err))
+				return
 			}
-			st.mu.Unlock()
+		case <-timer.C:
+			st.invalidate(c, errors.New("SSH heartbeat timed out; the network or server stopped responding"))
 			return
 		}
 	}
@@ -170,6 +299,11 @@ func shellQuote(s string) string {
 // runRemote runs a shell command as root (via sudo if the SSH user is not
 // root), streaming stdout+stderr to out.
 func runRemote(ctx context.Context, script string, out io.Writer) error {
+	if !sshS.connected() {
+		if err := reconnectSavedSSH(snapshotConfig()); err != nil {
+			return err
+		}
+	}
 	return sshS.run(ctx, script, out)
 }
 
@@ -181,6 +315,10 @@ func (s *sshState) run(ctx context.Context, script string, out io.Writer) error 
 	}
 	sess, err := client.NewSession()
 	if err != nil {
+		var rejected *ssh.OpenChannelError
+		if !errors.As(err, &rejected) {
+			s.invalidate(client, fmt.Errorf("open SSH session: %w", err))
+		}
 		return fmt.Errorf("open SSH session: %w", err)
 	}
 	defer sess.Close()
@@ -212,9 +350,14 @@ func (s *sshState) run(ctx context.Context, script string, out io.Writer) error 
 				return fmt.Errorf("remote command exited with status %d", ee.ExitStatus())
 			}
 		}
-		return err
+		if err != nil {
+			return fmt.Errorf("SSH command interrupted; remote outcome may be unknown: %w", err)
+		}
+		return nil
 	case <-ctx.Done():
-		_ = sess.Signal(ssh.SIGTERM)
+		// Do not retry a command that may already have changed the server.
+		go func() { _ = sess.Signal(ssh.SIGTERM) }()
+		s.invalidate(client, fmt.Errorf("SSH command timed out or was cancelled: %w", ctx.Err()))
 		return ctx.Err()
 	}
 }
@@ -247,7 +390,10 @@ func (s *sshState) upload(localPath, remotePath string, progress func(done, tota
 		return err
 	}
 	defer src.Close()
-	st, _ := src.Stat()
+	st, err := src.Stat()
+	if err != nil {
+		return err
+	}
 	dst, err := sc.OpenFile(remotePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 	if err != nil {
 		return fmt.Errorf("create remote file %s: %w", remotePath, err)

@@ -161,7 +161,7 @@ var connectProfile = func(c *Config, p *ServerProfile) (*sshState, error) {
 	if port == 0 {
 		port = 22
 	}
-	client, err := ssh.Dial("tcp", net.JoinHostPort(p.ServerIP, strconv.Itoa(port)), conf)
+	client, err := dialSSHBounded(net.JoinHostPort(p.ServerIP, strconv.Itoa(port)), conf)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach %s (%s): %w", p.Label, p.ServerIP, err)
 	}
@@ -177,15 +177,8 @@ var connectProfile = func(c *Config, p *ServerProfile) (*sshState, error) {
 // session the user opened).
 func runnerFor(c *Config, p *ServerProfile) (runner, error) {
 	if p.ID == c.ActiveServer {
-		if !sshS.connected() {
-			if (c.ManagedKey != "" || c.SSHKeyPath != "") && c.HostKey != "" {
-				if _, _, err := connectSSH("", ""); err != nil {
-					return nil, fmt.Errorf("reconnecting to %s: %w", p.Label, err)
-				}
-			}
-			if !sshS.connected() {
-				return nil, errNotConnected
-			}
+		if err := reconnectSavedSSH(*c); err != nil {
+			return nil, fmt.Errorf("reconnecting to %s: %w", p.Label, err)
 		}
 		return sshRunner{sshS}, nil
 	}
