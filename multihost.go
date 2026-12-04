@@ -178,8 +178,10 @@ var connectProfile = func(c *Config, p *ServerProfile) (*sshState, error) {
 func runnerFor(c *Config, p *ServerProfile) (runner, error) {
 	if p.ID == c.ActiveServer {
 		if !sshS.connected() {
-			if c.ManagedKey != "" && c.HostKey != "" {
-				_, _, _ = connectSSH("", "")
+			if (c.ManagedKey != "" || c.SSHKeyPath != "") && c.HostKey != "" {
+				if _, _, err := connectSSH("", ""); err != nil {
+					return nil, fmt.Errorf("reconnecting to %s: %w", p.Label, err)
+				}
 			}
 			if !sshS.connected() {
 				return nil, errNotConnected
@@ -287,13 +289,16 @@ func deployToAll(j *Job, slug, tarball string, files int, size int64, conf strin
 	if s == nil {
 		return errors.New("unknown site")
 	}
-	return deployToTargets(j, &c, s, siteServerIDs(s), tarball, files, size, conf, releaseName(), false)
+	return deployToTargets(j, &c, s, resolvedHostingIDs(&c, s), tarball, files, size, conf, releaseName(), false)
 }
 
 // deployToTargets sends the files to the given servers (phase 1), then
 // switches each server that received them (phase 2). resync re-publishes an
 // existing release name (Retry).
 func deployToTargets(j *Job, c *Config, s *Site, ids []string, tarball string, files int, size int64, conf, release string, resync bool) error {
+	if len(ids) == 0 {
+		return errors.New("no hosting server assigned to this project")
+	}
 	ctx := context.Background()
 	type slot struct {
 		id, label string
@@ -553,7 +558,10 @@ func activateAll(slug, release string) error {
 	if s == nil {
 		return errors.New("unknown site")
 	}
-	ids := siteServerIDs(s)
+	ids := resolvedHostingIDs(&c, s)
+	if len(ids) == 0 {
+		return errors.New("no hosting server assigned to this project")
+	}
 	errs := make([]error, len(ids))
 	var wg sync.WaitGroup
 	for i, id := range ids {
@@ -768,9 +776,13 @@ var provisionReplica = func(j *Job, c *Config, s *Site, p *ServerProfile) (*Repl
 	base := remoteSitesRoot + "/" + s.Slug
 	if p.Engine == "lite" {
 		j.Logf("Setting up %s on %s (plain nginx)...", s.Name, p.Label)
-		out, err := runOut(r, liteSiteScript(base, s.Slug, liteHosts(s, p)))
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		w := &prefixWriter{j: j, prefix: "[" + p.Label + "] "}
+		err := r.Run(ctx, liteSiteScript(base, s.Slug, liteHosts(s, p)), w)
+		w.flush()
 		if err != nil {
-			return nil, fmt.Errorf("prepare %s: %v: %s", p.Label, err, strings.TrimSpace(out))
+			return nil, fmt.Errorf("prepare %s: %w (see the preceding SSH and nginx diagnostics)", p.Label, err)
 		}
 		return &Replica{InstantURL: "http://" + sslipHost(s.Slug, p.ServerIP)}, nil
 	}

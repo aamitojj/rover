@@ -609,7 +609,7 @@ func registerHostingRoutes(mux *http.ServeMux) {
 		}
 		connected := tryConnectManaged() == nil
 		c := snapshotConfig()
-		writeJSON(w, 200, map[string]any{"ok": true, "server": pid, "connected": connected, "engine": c.CoolifyToken != "", "ip": c.ServerIP, "user": c.SSHUser})
+		writeJSON(w, 200, map[string]any{"ok": true, "server": pid, "connected": connected, "engine": c.CoolifyToken != "" || activeDirectEngine(&c), "ip": c.ServerIP, "user": c.SSHUser})
 	})
 	mux.HandleFunc("POST /api/hosting/oauth/digitalocean", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Nickname string }

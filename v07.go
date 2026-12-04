@@ -26,7 +26,7 @@ func migrateV07(c *Config) {
 // PC). done=false means the normal Coolify path applies.
 func applyDomainSpecial(s *Site) (bool, error) {
 	c := snapshotConfig()
-	p := findServer(&c, s.Server)
+	p := hostingProfile(&c, s)
 	if p == nil || (p.Engine != "lite" && p.Kind != "thispc") {
 		return false, nil
 	}

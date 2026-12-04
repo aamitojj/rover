@@ -97,9 +97,9 @@ func backgroundTick(ctx context.Context, now time.Time) {
 	}
 }
 
-// bgReconnect re-opens SSH with Rover's own key (never a password).
+// bgReconnect re-opens SSH with a saved key and pinned host (never a password).
 func bgReconnect(c *Config, now time.Time) {
-	if sshS.connected() || c.ManagedKey == "" || c.ServerIP == "" || c.HostKey == "" || c.SSHKeyPath != "" {
+	if sshS.connected() || (c.ManagedKey == "" && c.SSHKeyPath == "") || c.ServerIP == "" || c.HostKey == "" {
 		return
 	}
 	if now.Sub(bg.lastConnect) < 2*time.Minute {
@@ -159,7 +159,7 @@ func siteHosts(s *Site) []string {
 
 func domainTick(now time.Time) {
 	c := snapshotConfig()
-	if c.CoolifyToken == "" {
+	if c.CoolifyToken == "" && !activeDirectEngine(&c) {
 		return
 	}
 	for _, s := range c.Sites {
@@ -379,7 +379,7 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 		switch {
 		case c.ServerIP == "":
 			stage = "no_server"
-		case c.CoolifyToken == "" && c.CoolifyURL == "":
+		case c.CoolifyToken == "" && c.CoolifyURL == "" && !activeDirectEngine(&c):
 			stage = "no_engine"
 		case !sshS.connected():
 			stage = "disconnected"

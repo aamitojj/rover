@@ -333,7 +333,7 @@ func deployMaybeIncremental(j *Job, slug string, entries []srcEntry, tarball str
 		}
 		return err
 	}
-	if herr != nil || c.NoIncremental || site.Release == "" || !releaseNameRe.MatchString(site.Release) {
+	if useTargetDeployment(&c, site) || herr != nil || c.NoIncremental || site.Release == "" || !releaseNameRe.MatchString(site.Release) {
 		return full()
 	}
 	manifestMu.Lock()

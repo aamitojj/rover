@@ -73,35 +73,77 @@ HP_RELOAD=""
 hp_container() { :; }
 hp_conf_install() {
   CD="$BASE/nginx"
-  mkdir -p "$CD"
-  if [ -f "$CD/default.conf" ]; then cp -f "$CD/default.conf" "$CD/.prev.conf.bak" || return 1; else rm -f "$CD/.prev.conf.bak"; fi
+  mkdir -p "$CD" || return 1
+  if [ -f "$CD/default.conf" ]; then cp -f "$CD/default.conf" "$CD/.prev.conf.bak" || return 1; else rm -f "$CD/.prev.conf.bak" || return 1; fi
   if grep -q 'listen 80 default_server' "$1"; then
     sed -e 's#listen 80 default_server;#listen 80; listen 443 ssl; ssl_certificate /etc/ssl/certs/ssl-cert-snakeoil.pem; ssl_certificate_key /etc/ssl/private/ssl-cert-snakeoil.key;#' \
         -e "s#server_name _;#server_name $(cat "$CD/.hosts" 2>/dev/null || echo _);#" \
         -e "s#root /usr/share/nginx/html;#root $BASE/html;#" \
         -e "s#/etc/nginx/conf.d/.htpasswd#$BASE/nginx/.htpasswd#" \
-        -e 's#\([$<{]\)hp_#\1hp%[1]s_#g' "$1" > "$CD/.new.tmp"
+        -e 's#\([$<{]\)hp_#\1hp%[1]s_#g' "$1" > "$CD/.new.tmp" || return 1
   else
-    cp -f "$1" "$CD/.new.tmp"
+    cp -f "$1" "$CD/.new.tmp" || return 1
   fi
-  chmod 644 "$CD/.new.tmp" && mv -f "$CD/.new.tmp" "$CD/default.conf"
+  # Debian's optional preview certificate is not installed on many RPM hosts.
+  # Only remove Rover's own preview TLS directives, never a real certificate.
+  if grep -q 'ssl-cert-snakeoil' "$CD/.new.tmp" &&
+     { [ "${HP_NGINX_PREVIEW_TLS:-auto}" = off ] || [ ! -s /etc/ssl/certs/ssl-cert-snakeoil.pem ] || [ ! -s /etc/ssl/private/ssl-cert-snakeoil.key ]; }; then
+    if grep -E '^[[:space:]]*ssl_certificate[[:space:]]' "$CD/.new.tmp" | grep -v 'ssl-cert-snakeoil.pem' >/dev/null; then
+      echo "Both custom and preview TLS certificates found; refusing to change TLS automatically." >&2
+      return 1
+    fi
+    echo "Optional preview certificate unavailable; preparing HTTP-only site on port 80."
+    sed -i \
+        -e 's#listen 80; listen 443 ssl; ssl_certificate /etc/ssl/certs/ssl-cert-snakeoil.pem; ssl_certificate_key /etc/ssl/private/ssl-cert-snakeoil.key;#listen 80;#' \
+        -e '/^[[:space:]]*listen 443 ssl;[[:space:]]*$/d' \
+        -e '/^[[:space:]]*listen \[::\]:443 ssl;[[:space:]]*$/d' \
+        -e '\#^[[:space:]]*ssl_certificate /etc/ssl/certs/ssl-cert-snakeoil.pem;[[:space:]]*$#d' \
+        -e '\#^[[:space:]]*ssl_certificate_key /etc/ssl/private/ssl-cert-snakeoil.key;[[:space:]]*$#d' \
+        "$CD/.new.tmp" || return 1
+  fi
   INC="${HP_NGINX_CONFD:-/etc/nginx/conf.d}/dilreet-%[2]s.conf"
   NEW_INC=0
-  if [ ! -f "$INC" ]; then
-    printf 'include %%s/nginx/default.conf;\n' "$BASE" > "$INC" || return 1
-    NEW_INC=1
-  fi
-  if ! OUT=$(nginx -t 2>&1); then
-    echo "nginx rejected the generated config:" >&2; echo "$OUT" >&2
-    if [ -f "$CD/.prev.conf.bak" ]; then mv -f "$CD/.prev.conf.bak" "$CD/default.conf"; else rm -f "$CD/default.conf"; fi
-    if [ "$NEW_INC" = 1 ]; then rm -f "$INC"; fi
+  if [ ! -d "$(dirname "$INC")" ]; then
+    echo "Nginx include directory does not exist: $(dirname "$INC")" >&2
     return 1
   fi
-  rm -f "$CD/.prev.conf.bak"
+  # Do not replace an existing custom TLS certificate with a preview config.
+  if [ -f "$CD/default.conf" ] &&
+     grep -E '^[[:space:]]*ssl_certificate[[:space:]]' "$CD/default.conf" | grep -v 'ssl-cert-snakeoil.pem' >/dev/null; then
+    if ! diff -q <(grep -E '^[[:space:]]*ssl_certificate(_key)?[[:space:]]' "$CD/default.conf") <(grep -E '^[[:space:]]*ssl_certificate(_key)?[[:space:]]' "$CD/.new.tmp") >/dev/null; then
+      echo "Existing custom TLS certificate detected; refusing to overwrite it." >&2
+      return 1
+    fi
+  fi
+  chmod 644 "$CD/.new.tmp" && mv -f "$CD/.new.tmp" "$CD/default.conf" || return 1
+  if [ ! -f "$INC" ]; then
+    NEW_INC=1
+    if ! printf 'include %%s/nginx/default.conf;\n' "$BASE" > "$INC"; then
+      hp_conf_restore
+      echo "Cannot write Nginx include: $INC" >&2
+      return 1
+    fi
+  fi
+  echo "Validating Nginx configuration..."
+  if ! OUT=$(nginx -t 2>&1); then
+    echo "nginx rejected the generated config:" >&2; echo "$OUT" >&2
+    hp_conf_restore
+    return 1
+  fi
+  rm -f "$CD/.prev.conf.bak" || return 1
   echo "nginx config test passed"
 }
+hp_conf_restore() {
+  if [ -f "$CD/.prev.conf.bak" ]; then mv -f "$CD/.prev.conf.bak" "$CD/default.conf"; else rm -f "$CD/default.conf"; fi
+  if [ "$NEW_INC" = 1 ]; then rm -f "$INC"; fi
+}
 hp_reload() {
-  nginx -s reload 2>/dev/null || systemctl reload nginx 2>/dev/null || service nginx reload 2>/dev/null || echo "WARNING: nginx reload failed; run: sudo systemctl restart nginx"
+  if nginx -s reload || systemctl reload nginx || service nginx reload; then
+    echo "nginx reloaded"
+  else
+    echo "ERROR: nginx reload failed; check the nginx service and its logs." >&2
+    return 1
+  fi
 }
 `, key, slug)
 }
@@ -133,9 +175,13 @@ func liteHosts(s *Site, p *ServerProfile) []string {
 func liteSiteScript(base, slug string, hosts []string) string {
 	delim := "HPCONF_" + randHex(8)
 	def := strings.TrimRight(liteConf(defaultNginxConf(), slug, base, hosts), "\n")
-	return fmt.Sprintf(`set -e
+	return fmt.Sprintf(`set -Ee
+trap 'rc=$?; echo "Nginx site preparation failed at shell line $LINENO (status $rc)" >&2; exit "$rc"' ERR
 BASE=%[1]s
+echo "Checking Nginx and permissions (effective user: $(id -un))..."
+command -v nginx >/dev/null || { echo "Nginx not found in the remote command PATH" >&2; exit 1; }
 %[5]s
+echo "Preparing website directory: $BASE"
 mkdir -p "$BASE/releases/initial" "$BASE/nginx" "$BASE/nginx-releases"
 printf '%%s' %[6]s > "$BASE/nginx/.hosts"
 cat > "$BASE/nginx-releases/_default.conf" <<'%[4]s'
@@ -148,7 +194,11 @@ HPEOF
   ln -sfn releases/initial "$BASE/html"
 fi
 chmod -R a+rX "$BASE"
-[ -f "$BASE/nginx/default.conf" ] && grep -q 'ssl-cert-snakeoil' "$BASE/nginx/default.conf" || hp_conf_install "$BASE/nginx-releases/_default.conf"
+if [ -s "$BASE/nginx/default.conf" ]; then
+  hp_conf_install "$BASE/nginx/default.conf"
+else
+  hp_conf_install "$BASE/nginx-releases/_default.conf"
+fi
 hp_reload
 echo ok`, shellQuote(base), placeholderHTML, def, delim, liteShellFuncs(slug), shellQuote(strings.Join(hosts, " ")))
 }
@@ -161,7 +211,11 @@ func liteHostsScript(base, slug string, hosts []string) string {
 BASE=%[1]s
 %[3]s
 printf '%%s' %[2]s > "$BASE/nginx/.hosts"
-for f in "$BASE"/nginx-releases/*.conf; do [ -f "$f" ] && grep -q ssl-cert-snakeoil "$f" && sed -i "s#^\(\s*server_name\) .*;#\1 $(cat "$BASE/nginx/.hosts");#" "$f"; done
+for f in "$BASE"/nginx-releases/*.conf; do
+  if [ -f "$f" ] && ! grep -q 'listen 80 default_server' "$f"; then
+    sed -i "s#^\(\s*server_name\) .*;#\1 $(cat "$BASE/nginx/.hosts");#" "$f"
+  fi
+done
 cp "$BASE/nginx/default.conf" "$BASE/nginx/.cur.conf"
 sed -i "s#^\(\s*server_name\) .*;#\1 $(cat "$BASE/nginx/.hosts");#" "$BASE/nginx/.cur.conf"
 hp_conf_install "$BASE/nginx/.cur.conf"

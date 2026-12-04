@@ -206,6 +206,9 @@ func (s *sshState) run(ctx context.Context, script string, out io.Writer) error 
 		if err != nil {
 			var ee *ssh.ExitError
 			if errors.As(err, &ee) {
+				if user != "root" && password == "" {
+					return fmt.Errorf("remote command exited with status %d (SSH user %s via passwordless sudo; if no preceding output, verify sudo -n true)", ee.ExitStatus(), user)
+				}
 				return fmt.Errorf("remote command exited with status %d", ee.ExitStatus())
 			}
 		}
