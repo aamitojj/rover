@@ -413,6 +413,9 @@ func listReleases(slug string) ([]string, string, error) {
 var releaseRe = regexp.MustCompile(`^([0-9]{8}-[0-9]{6}|initial)$`)
 
 func activateRelease(slug, release string) error {
+	if s, err := siteOr404(slug); err == nil && s.Disabled {
+		return errors.New("enable the project before switching releases")
+	}
 	if !releaseRe.MatchString(release) {
 		return errors.New("invalid release name")
 	}

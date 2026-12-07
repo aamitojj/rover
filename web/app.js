@@ -238,13 +238,14 @@ async function loadSites() {
   return sites;
 }
 function siteURL(s) {
-  if (s.domain && s.domain_live) return "https://" + s.domain;
+  if (s.domain && s.domain_live) return (s.https_active || s.hosting_engine !== "lite" ? "https://" : "http://") + s.domain;
   if (s.instant_url) return s.instant_url;
   if (s.fqdn) return s.fqdn.split(",")[0];
   return "";
 }
 function statusBadge(s) {
   const st = (s.status || "").toLowerCase();
+  if (s.disabled) return `<span class="badge warn">Disabled</span>`;
   if (!s.last_deploy) return `<span class="badge">Not deployed</span>`;
   if (st.startsWith("running")) return `<span class="badge ok">&#9679; Published</span>`;
   if (st.includes("exited") || st.includes("degraded") || st.includes("missing")) return `<span class="badge bad">${esc(s.status)}</span>`;
@@ -481,11 +482,11 @@ function dropZone(el, opt) {
 }
 
 // ---------- add new project ----------
-route(/^\/new(?:\/(git|netlify))?$/, async (tab) => {
+route(/^\/new(?:\/(git|netlify|server))?$/, async (tab) => {
   await refreshOverview();
   tab = tab || "drop";
   const v = view();
-  const opts = [["drop", "&#128193;", "Deploy manually", "Drag and drop a folder or .zip from this PC"], ["git", "&#128279;", "Import from Git or a link", "GitHub, GitLab, Bitbucket, Codeberg, Azure, any .git or .zip link"], ["netlify", "&#9729;", "Import from Netlify", "Copy a Netlify site with its rules and domain"]];
+  const opts = [["drop", "&#128193;", "Deploy manually", "Drag and drop a folder or .zip from this PC"], ["git", "&#128279;", "Import from Git or a link", "GitHub, GitLab, Bitbucket, Codeberg, Azure, any .git or .zip link"], ["netlify", "&#9729;", "Import from Netlify", "Copy a Netlify site with its rules and domain"], ["server", "&#128421;", "Import from server", "Find existing Rover-managed Nginx sites"]];
   v.innerHTML = `<div class="crumbs"><a href="#/projects">Projects</a> /</div><div class="head"><h1>Add new project</h1></div>
     ${ov.stage !== "ready" ? `<div class="alert warn">${ov.stage === "disconnected" ? "Not connected to your server. You can prepare the project now; publishing needs the connection." : `Your server is not set up yet. <a href="#/setup">Finish setup</a> first.`}</div>` : ""}
     <div class="choices" role="tablist">${opts.map(([k, ic, t, sub]) => `<button role="tab" class="choice" data-t="${k}" aria-selected="${tab === k}"><span class="ic" aria-hidden="true">${ic}</span><b>${t}</b><small>${esc(sub)}</small></button>`).join("")}</div><div id="tabBody" role="tabpanel"></div>`;
@@ -495,8 +496,27 @@ route(/^\/new(?:\/(git|netlify))?$/, async (tab) => {
     body.innerHTML = `<div class="card"><div id="dz"></div><p class="hint" style="margin-top:12px">A plain site needs an <code>index.html</code>. For React, Vue, Vite, Astro, Next (static export) and similar, drop the project folder and Rover offers to build it, or drop the built <code>dist</code>/<code>build</code> folder. A copy is kept in <code>Documents\\Rover\\Projects</code>.</p></div>`;
     dropZone($("#dz"), {});
   } else if (tab === "git") gitImport(body);
+  else if (tab === "server") directImport(body);
   else netlifyImport(body);
 }, "projects");
+
+async function directImport(el) {
+  el.innerHTML = '<div class="card"><h2>Import existing Nginx project</h2><p class="small muted">Scans the selected server for Rover-managed sites only. Import does not change the remote site, copy its files to this PC, or import third-party nginx configurations.</p><div id="diResult">Scanning…</div></div>';
+  const result = $("#diResult", el);
+  try {
+    const r = await api("GET", "/api/direct/sites");
+    if (!result.isConnected) return;
+    result.innerHTML = r.sites.length ? r.sites.map(s => `<div class="row" style="margin:8px 0"><div class="grow"><b>${esc(s.slug)}</b><div class="small muted">Release: ${esc(s.release)} · ${s.disabled ? "Disabled" : "Serving"}</div></div><button data-import="${esc(s.slug)}">Import</button></div>`).join("") : "<p>No unregistered Rover-managed sites found.</p>";
+    $$("button[data-import]", result).forEach(b => b.onclick = () => busy(b, async () => {
+      if (!await confirmBox("Import this project?", "The existing website remains unchanged. Upload or back up its files separately before replacing it.", "Import")) return;
+      const d = await api("POST", "/api/direct/import", {slug: b.dataset.import, server: r.server});
+      toast("Project imported", "success");
+      go("#/project/" + encodeURIComponent(d.slug));
+    }));
+  } catch (e) {
+    if (result.isConnected) result.textContent = e.message;
+  }
+}
 
 function gitImport(el) {
   el.innerHTML = `<div class="card"><h2>Import from Git or a link</h2>

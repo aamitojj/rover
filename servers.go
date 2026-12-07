@@ -191,8 +191,37 @@ func activateServer(id string) error {
 
 // tryConnectManaged connects to the active server with Rover's own key.
 func tryConnectManaged() error {
+	if sshS.connected() {
+		return nil
+	}
+	c := snapshotConfig()
+	if c.HostKey != "" {
+		return reconnectSavedSSH(c)
+	}
 	_, _, err := connectSSH("", "")
 	return err
+}
+
+// Re-entering a saved endpoint must not erase its pinned key or hosting token.
+func selectSavedSSHProfile(c *Config, ip string, port int, user, keyPath string) {
+	if c.ServerIP != ip || c.SSHPort != port {
+		if old := findServer(c, c.ActiveServer); old != nil {
+			old.captureFrom(c)
+		}
+		for _, p := range c.Servers {
+			if p.ServerIP == ip && (p.SSHPort == port || p.SSHPort == 0 && port == 22) {
+				p.applyTo(c)
+				c.ActiveServer = p.ID
+				c.SSHUser = user
+				if keyPath != "" {
+					c.SSHKeyPath = keyPath
+				}
+				return
+			}
+		}
+		c.HostKey = ""
+	}
+	c.ServerIP, c.SSHPort, c.SSHUser, c.SSHKeyPath = ip, port, user, keyPath
 }
 
 // gatedSitePath matches requests that need the project's own server.

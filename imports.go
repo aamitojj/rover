@@ -245,7 +245,7 @@ func commitPollTick(ctx context.Context, now time.Time) []string {
 	var started []string
 	for _, s := range c.Sites {
 		g := s.Git
-		if g == nil || !g.AutoDeploy || g.Kind == "archive" || g.Kind == "git" || !onActive(&c, s) {
+		if s.Disabled || g == nil || !g.AutoDeploy || g.Kind == "archive" || g.Kind == "git" || !onActive(&c, s) {
 			continue
 		}
 		iv := g.IntervalMin

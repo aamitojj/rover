@@ -18,6 +18,8 @@ func registerNginxDirectRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/servers/{id}/engine", apiSetServerEngine)
 	mux.HandleFunc("POST /api/sites/{slug}/ssl/certbot", apiCertbot)
 	mux.HandleFunc("POST /api/sites/{slug}/serving", apiDirectServing)
+	mux.HandleFunc("GET /api/direct/sites", apiDirectImportList)
+	mux.HandleFunc("POST /api/direct/import", apiDirectImport)
 }
 
 func apiSetServerEngine(w http.ResponseWriter, r *http.Request) {
@@ -215,7 +217,7 @@ swap_advice() {
 }
 
 open_ports() {
-  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi active; then
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status: active'; then
     ufw allow 80/tcp || true
     ufw allow 443/tcp || true
     echo "Opened 80 and 443 in ufw (firewall was already active)."

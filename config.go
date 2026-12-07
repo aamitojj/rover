@@ -330,6 +330,34 @@ func snapshotConfig() Config {
 		}
 		cp.CFRecordIDs = append([]string(nil), s.CFRecordIDs...)
 		cp.Tags = append([]string(nil), s.Tags...)
+		cp.Servers = append([]string(nil), s.Servers...)
+		cp.PendingNS = append([]string(nil), s.PendingNS...)
+		if s.Replicas != nil {
+			cp.Replicas = make(map[string]*Replica, len(s.Replicas))
+			for id, replica := range s.Replicas {
+				if replica != nil {
+					r := *replica
+					cp.Replicas[id] = &r
+				}
+			}
+		}
+		if s.Failover != nil {
+			f := *s.Failover
+			f.Events = append([]FailoverEvent(nil), s.Failover.Events...)
+			cp.Failover = &f
+		}
+		if s.Access != nil {
+			access := *s.Access
+			cp.Access = &access
+		}
+		if s.AlertDown != nil {
+			v := *s.AlertDown
+			cp.AlertDown = &v
+		}
+		if s.AlertFail != nil {
+			v := *s.AlertFail
+			cp.AlertFail = &v
+		}
 		if s.Services != nil {
 			cp.Services = make(map[string]string, len(s.Services))
 			for k, v := range s.Services {

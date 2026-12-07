@@ -137,6 +137,11 @@ hp_conf_install() {
     fi
   fi
   chmod 644 "$CD/.new.tmp" && mv -f "$CD/.new.tmp" "$CD/default.conf" || return 1
+  if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" = Enforcing ] && command -v restorecon >/dev/null 2>&1; then
+    touch "$CD/access.log" "$CD/error.log" || return 1
+    restorecon "$CD/default.conf" "$CD/access.log" "$CD/error.log" || return 1
+    if [ -L "$BASE/html" ]; then restorecon -R "$BASE/releases" || return 1; fi
+  fi
   if [ ! -f "$INC" ]; then
     NEW_INC=1
     if ! printf 'include %%s/nginx/default.conf;\n' "$BASE" > "$INC"; then
@@ -209,6 +214,8 @@ if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" = Enforcing ]; the
   if command -v semanage >/dev/null 2>&1 && command -v restorecon >/dev/null 2>&1; then
     semanage fcontext -a -t httpd_sys_content_t "$BASE(/.*)?" 2>/dev/null ||
       semanage fcontext -m -t httpd_sys_content_t "$BASE(/.*)?" || exit 1
+    semanage fcontext -a -t httpd_log_t "$BASE/nginx/(access|error)\.log" 2>/dev/null ||
+      semanage fcontext -m -t httpd_log_t "$BASE/nginx/(access|error)\.log" || exit 1
     restorecon -R "$BASE"
   else
     echo "WARNING: SELinux file-context tools unavailable; a 403 may require an administrator to label the website directory." >&2

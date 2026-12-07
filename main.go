@@ -514,10 +514,7 @@ func apiSaveServer(w http.ResponseWriter, r *http.Request) {
 	defer sshConnectMu.Unlock()
 	old := snapshotConfig()
 	if err := withConfig(func(c *Config) error {
-		if c.ServerIP != req.IP || c.SSHPort != req.Port {
-			c.HostKey = "" // new endpoint: pin its key on next connect
-		}
-		c.ServerIP, c.SSHPort, c.SSHUser, c.SSHKeyPath = req.IP, req.Port, strings.TrimSpace(req.User), req.KeyPath
+		selectSavedSSHProfile(c, req.IP, req.Port, strings.TrimSpace(req.User), req.KeyPath)
 		if c.CoolifyURL == "" || strings.Contains(c.CoolifyURL, ":8000") {
 			c.CoolifyURL = "http://" + req.IP + ":8000"
 		}
@@ -893,6 +890,9 @@ func apiSetDomain(w http.ResponseWriter, r *http.Request) {
 		s := findSite(c, slug)
 		if s == nil {
 			return errors.New("unknown site")
+		}
+		if s.Domain != d || s.IncludeWWW != req.WWW {
+			s.HTTPSActive = false
 		}
 		s.Domain, s.IncludeWWW, s.DomainLive = d, req.WWW, false
 		return nil

@@ -278,7 +278,7 @@ func healthTick() {
 		if s.HTTPSActive {
 			u = "https://" + s.Domain
 		}
-		if u == "" || s.LastDeploy == "" {
+		if s.Disabled || u == "" || s.LastDeploy == "" {
 			continue
 		}
 		err := healthGet(u)
@@ -326,7 +326,7 @@ func folderSignature(root string) (string, error) {
 func watchTick() {
 	c := snapshotConfig()
 	for _, s := range c.Sites {
-		if !s.Watch || s.WatchPath == "" || !onActive(&c, s) {
+		if s.Disabled || !s.Watch || s.WatchPath == "" || !onActive(&c, s) {
 			continue
 		}
 		sig, err := folderSignature(s.WatchPath)
