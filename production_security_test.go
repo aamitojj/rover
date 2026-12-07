@@ -53,8 +53,8 @@ func TestLoopbackAPISecurity(t *testing.T) {
 	}))
 	for _, tc := range []struct {
 		name, host, origin, fetch, method, header string
-		cookie                                   bool
-		status                                   int
+		cookie                                    bool
+		status                                    int
 	}{
 		{"valid read", "localhost:8787", "", "same-origin", "GET", "", true, 204},
 		{"valid write", "127.0.0.1:8787", "http://127.0.0.1:8787", "same-origin", "POST", "1", true, 204},
