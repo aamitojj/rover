@@ -171,8 +171,13 @@ func readIndex(dir string) (*deployIndex, error) {
 }
 
 func writeIndex(dir string, ix *deployIndex) error {
-	_ = os.MkdirAll(filepath.Join(dir, "deploys"), 0o755)
-	b, _ := json.MarshalIndent(ix, "", "  ")
+	if err := os.MkdirAll(filepath.Join(dir, "deploys"), 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(ix, "", "  ")
+	if err != nil {
+		return err
+	}
 	p := filepath.Join(dir, "deploys", "index.json")
 	if err := os.WriteFile(p+".tmp", b, 0o644); err != nil {
 		return err
