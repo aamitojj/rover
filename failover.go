@@ -295,7 +295,7 @@ var failoverSwitch = func(c *Config, s *Site, to string) error {
 }
 
 func addFailoverEvent(slug, text string) {
-	_ = withConfig(func(c *Config) error {
+	saveHousekeeping("failover event history", func(c *Config) error {
 		s := findSite(c, slug)
 		if s == nil {
 			return nil

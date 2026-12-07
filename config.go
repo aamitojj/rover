@@ -330,6 +330,14 @@ func withConfig(fn func(c *Config) error) error {
 	return nil
 }
 
+// Best-effort housekeeping must never be used to commit a user action or
+// enable an automated mutation. The settings transaction already rolls back.
+func saveHousekeeping(label string, fn func(c *Config) error) {
+	if err := withConfig(fn); err != nil {
+		log.Printf("Rover housekeeping failed: %s", label)
+	}
+}
+
 func writePrivateAtomic(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".rover-write-*")
 	if err != nil {

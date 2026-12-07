@@ -196,12 +196,14 @@ func pullAndDeployJob(j *Job, slug string, auto bool) error {
 	if err := deployWorkspace(j, slug, fr.WS); err != nil {
 		return err
 	}
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		if st := findSite(c, slug); st != nil && st.Git != nil {
 			st.Git.LastSHA, st.Git.LastError = fr.SHA, ""
 		}
 		return nil
-	})
+	}); err != nil {
+		return fmt.Errorf("deploy completed but the Git commit could not be recorded; reconcile before retrying: %w", err)
+	}
 	if auto {
 		notify("success", slug, fmt.Sprintf("%s: new commit %s deployed automatically.", s.Name, short(fr.SHA)))
 	}
@@ -225,7 +227,7 @@ var (
 				if alertFailOn(slug) {
 					notify("warn", slug, "Auto-deploy of "+slug+" failed: "+err.Error())
 				}
-				_ = withConfig(func(c *Config) error {
+				saveHousekeeping("Git deployment error", func(c *Config) error {
 					if st := findSite(c, slug); st != nil && st.Git != nil {
 						st.Git.LastError = err.Error()
 					}
@@ -263,7 +265,7 @@ func commitPollTick(ctx context.Context, now time.Time) []string {
 		}
 		sha, err := latestCommitFn(ctx, s)
 		slug := s.Slug
-		_ = withConfig(func(c *Config) error {
+		if saveErr := withConfig(func(c *Config) error {
 			if st := findSite(c, slug); st != nil && st.Git != nil {
 				st.Git.LastCheck = now.UTC().Format(time.RFC3339)
 				if err != nil {
@@ -271,12 +273,14 @@ func commitPollTick(ctx context.Context, now time.Time) []string {
 				}
 			}
 			return nil
-		})
+		}); saveErr != nil {
+			continue
+		}
 		if err != nil || sha == "" || sha == g.LastSHA {
 			continue
 		}
 		if !deployReady() {
-			_ = withConfig(func(c *Config) error {
+			saveHousekeeping("Git connection status", func(c *Config) error {
 				if st := findSite(c, slug); st != nil && st.Git != nil {
 					st.Git.LastError = "New commit " + short(sha) + " found; waiting for the server connection to deploy it."
 				}
@@ -572,14 +576,16 @@ func registerImportRoutes(mux *http.ServeMux) {
 				if err := createSiteJob(j, name, slug); err != nil {
 					return err
 				}
-				_ = withConfig(func(c *Config) error {
+				if err := withConfig(func(c *Config) error {
 					if st := findSite(c, slug); st != nil {
 						g := req.Group
 						_ = applyMeta(c, st, SiteMeta{Group: &g, Tags: &req.Tags})
 						st.Template = req.Template
 					}
 					return nil
-				})
+				}); err != nil {
+					return fmt.Errorf("project created or deployed but its settings could not be saved: %w", err)
+				}
 			}
 			rep := runChecks(ws)
 			j.Logf("Checks: %d passed, %d warnings, %d failed.", rep.Counts["pass"], rep.Counts["warn"], rep.Counts["fail"])
@@ -588,17 +594,19 @@ func registerImportRoutes(mux *http.ServeMux) {
 			}
 			ref := s.FR.Ref
 			if fi, err := os.Stat(ws.LocalPath); ref.Kind == "upload" && req.Watch && ws.LocalPath != "" && err == nil && fi.IsDir() {
-				_ = withConfig(func(c *Config) error {
+				if err := withConfig(func(c *Config) error {
 					if st := findSite(c, slug); st != nil {
 						st.Watch, st.WatchPath = true, ws.LocalPath
 					}
 					return nil
-				})
+				}); err != nil {
+					return fmt.Errorf("project created or deployed but its settings could not be saved: %w", err)
+				}
 				j.Logf("Watching %s: changes are deployed automatically.", ws.LocalPath)
 			}
 			if ref.Kind != "netlify" && ref.Kind != "upload" {
 				built, _ := s.FR.Extras["built"].(bool)
-				_ = withConfig(func(c *Config) error {
+				if err := withConfig(func(c *Config) error {
 					if st := findSite(c, slug); st != nil {
 						iv := req.IntervalMin
 						if iv <= 0 {
@@ -609,7 +617,9 @@ func registerImportRoutes(mux *http.ServeMux) {
 							LastCheck: time.Now().UTC().Format(time.RFC3339)}
 					}
 					return nil
-				})
+				}); err != nil {
+					return fmt.Errorf("project created or deployed but its settings could not be saved: %w", err)
+				}
 			}
 			res := map[string]any{"slug": slug}
 			if d, ok := s.FR.Extras["custom_domain"]; ok {
@@ -646,12 +656,15 @@ func registerImportRoutes(mux *http.ServeMux) {
 			return
 		}
 		if req.AllowBuild {
-			_ = withConfig(func(c *Config) error {
+			if err := withConfig(func(c *Config) error {
 				if st := findSite(c, slug); st != nil && st.Git != nil {
 					st.Git.Build = true
 				}
 				return nil
-			})
+			}); err != nil {
+				writeErr(w, err)
+				return
+			}
 		}
 		j := newJob("pull-deploy", func(j *Job) error { return pullAndDeployJob(j, slug, false) })
 		writeJSON(w, 200, map[string]any{"job": j.ID})

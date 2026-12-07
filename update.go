@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -467,7 +468,7 @@ func checkForUpdate(ctx context.Context) *UpdateInfo {
 	updState.info = in
 	updState.Unlock()
 	if in.Error == "" {
-		_ = withConfig(func(c *Config) error {
+		saveHousekeeping("last update check", func(c *Config) error {
 			if c.Update == nil {
 				c.Update = &UpdateSettings{}
 			}
@@ -793,7 +794,11 @@ func startUpdater(ctx context.Context) {
 var startedAt = time.Now()
 
 func updaterTick(ctx context.Context, now time.Time) {
-	defer func() { _ = recover() }()
+	defer func() {
+		if recover() != nil {
+			log.Print("Rover updater interrupted by an internal error")
+		}
+	}()
 	c := snapshotConfig()
 	u := updateSettings(&c)
 	if !autoCheckOn(u) {

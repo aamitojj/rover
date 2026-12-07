@@ -389,7 +389,7 @@ func rememberFolder(p string) {
 	if p == "" {
 		return
 	}
-	_ = withConfig(func(c *Config) error {
+	saveHousekeeping("recent folders", func(c *Config) error {
 		out := []string{p}
 		for _, x := range c.RecentFolders {
 			if !strings.EqualFold(filepath.Clean(x), filepath.Clean(p)) {
@@ -807,12 +807,14 @@ func project06Routes(mux *http.ServeMux) {
 			j.Logf("Deploying %s", p)
 			err := withSiteLock(slug, func() error { return deployLocal(j, slug, p, req.Draft) })
 			if err == nil {
-				_ = withConfig(func(c *Config) error {
+				if err := withConfig(func(c *Config) error {
 					if st := findSite(c, slug); st != nil {
 						st.LastSource = p
 					}
 					return nil
-				})
+				}); err != nil {
+					j.Logf("WARNING: could not save the last source folder: %v", err)
+				}
 			}
 			return err
 		})
@@ -892,7 +894,7 @@ func noteSource(slug, p string) {
 	if dir, _, err := projectDir(slug); err == nil && strings.HasPrefix(strings.ToLower(filepath.Clean(p)), strings.ToLower(filepath.Clean(dir))) {
 		return
 	}
-	_ = withConfig(func(c *Config) error {
+	saveHousekeeping("last source folder", func(c *Config) error {
 		if s := findSite(c, slug); s != nil {
 			s.LastSource = p
 		}

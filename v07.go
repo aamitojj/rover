@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 )
@@ -58,7 +59,11 @@ func applyDomainSpecial(s *Site) (bool, error) {
 
 // applyDomainReplicas gives the project's other servers the domain too.
 func applyDomainReplicas(slug string) {
-	defer func() { _ = recover() }()
+	defer func() {
+		if recover() != nil {
+			log.Print("Rover replica domain update interrupted by an internal error")
+		}
+	}()
 	c := snapshotConfig()
 	s := findSite(&c, slug)
 	if s == nil || s.Domain == "" {
