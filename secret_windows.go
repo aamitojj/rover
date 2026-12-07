@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/base64"
+	"errors"
 	"strings"
 	"unsafe"
 
@@ -31,8 +32,11 @@ func unprotectString(s string) (string, error) {
 		return strings.TrimPrefix(s, "plain:"), nil
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, "dpapi:"))
-	if err != nil || len(raw) == 0 {
+	if err != nil {
 		return "", err
+	}
+	if len(raw) == 0 {
+		return "", errors.New("empty DPAPI ciphertext")
 	}
 	in := windows.DataBlob{Size: uint32(len(raw)), Data: &raw[0]}
 	var out windows.DataBlob

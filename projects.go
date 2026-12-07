@@ -842,44 +842,46 @@ func registerProjectRoutes(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		if !sshS.connected() {
-			writeErr(w, errNotConnected)
+		if err := checkDeploymentConnection(s, false); err != nil {
+			writeErr(w, err)
 			return
 		}
 		slug, id := s.Slug, rec.ID
 		zp := filepath.Join(dir, "deploys", rec.File)
 		release := rec.Release
 		j := newJob("publish-archive", func(j *Job) error {
-			if release != "" {
-				if rels, _, err := listReleases(slug); err == nil {
-					for _, x := range rels {
-						if x == release {
-							j.Logf("The server still has this deploy (release %s): switching back to it.", release)
-							if err := activateRelease(slug, release); err != nil {
-								return err
+			return withSiteLock(slug, func() error {
+				if release != "" {
+					if rels, _, err := listReleases(slug); err == nil {
+						for _, x := range rels {
+							if x == release {
+								j.Logf("The server still has this deploy (release %s): switching back to it.", release)
+								if err := activateRelease(slug, release); err != nil {
+									return err
+								}
+								markRestored(slug, id, release)
+								j.Logf("Done. Deploy %s is live again.", id)
+								return nil
 							}
-							markRestored(slug, id, release)
-							j.Logf("Done. Deploy %s is live again.", id)
-							return nil
 						}
 					}
+					j.Logf("The server no longer keeps release %s; uploading it again from %s.", release, zp)
+				} else {
+					j.Logf("Uploading deploy %s from %s.", id, zp)
 				}
-				j.Logf("The server no longer keeps release %s; uploading it again from %s.", release, zp)
-			} else {
-				j.Logf("Uploading deploy %s from %s.", id, zp)
-			}
-			entries, cleanup, err := zipEntries(zp)
-			if err != nil {
-				return fmt.Errorf("cannot open the local archive: %w", err)
-			}
-			defer cleanup()
-			ws, err := newWorkspace(entries, "archive "+id)
-			if err != nil {
-				return err
-			}
-			defer ws.Close()
-			ws.restoreOf = id
-			return deployWorkspace(j, slug, ws)
+				entries, cleanup, err := zipEntries(zp)
+				if err != nil {
+					return fmt.Errorf("cannot open the local archive: %w", err)
+				}
+				defer cleanup()
+				ws, err := newWorkspace(entries, "archive "+id)
+				if err != nil {
+					return err
+				}
+				defer ws.Close()
+				ws.restoreOf = id
+				return deployWorkspace(j, slug, ws)
+			})
 		})
 		writeJSON(w, 200, map[string]any{"job": j.ID})
 	})

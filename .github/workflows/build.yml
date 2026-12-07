@@ -42,6 +42,15 @@ jobs:
       - name: Go race tests and coverage
         if: ${{ !cancelled() }}
         run: go test -race -v -coverprofile=coverage.out ./...
+      - name: Real Nginx configuration validation
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if ! test -x /usr/sbin/nginx; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends nginx
+          fi
+          go test -tags realnginx -run '^TestRealNginxLite$' -v .
       - name: JavaScript syntax (all application scripts)
         if: ${{ !cancelled() }}
         shell: bash
@@ -89,6 +98,9 @@ jobs:
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Bad version: $v"; exit 1; }
           echo "VER=$v" >> "$GITHUB_ENV"
           echo "WINVER=${v%%-*}.0" >> "$GITHUB_ENV"
+      - name: Windows native security and hosting regression tests
+        shell: bash
+        run: go test -v -run '^(TestUnsafeUploadPaths|TestIncompleteWorkspaceCannotPublish|TestTargetSpecificConnectionGate|TestLoopbackAPISecurity|TestSecretRoundTripAndCorruption|TestContactHTTPPersistence|TestLocalStaticServerRules|TestUpdateSignature|TestUpdateInstallVerifiesChecksum|TestJobLogCursorAfterTruncation)$' .
       - name: Windows resources (icon, manifest)
         shell: bash
         run: go run github.com/tc-hib/go-winres@latest make --in winres/winres.json --product-version "$WINVER" --file-version "$WINVER" --arch amd64

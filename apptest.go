@@ -218,12 +218,13 @@ func registerTestRoutes(mux *http.ServeMux) {
 			writeErr(w, errors.New("the tested version is no longer loaded; load and test it again"))
 			return
 		}
-		if _, err := siteOr404(req.Slug); err != nil {
+		s, err := siteOr404(req.Slug)
+		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		if !sshS.connected() {
-			writeErr(w, errNotConnected)
+		if err := checkDeploymentConnection(s, false); err != nil {
+			writeErr(w, err)
 			return
 		}
 		if n := t.Report.Counts["fail"]; n > 0 && !req.AcceptFails {
@@ -249,7 +250,7 @@ func registerTestRoutes(mux *http.ServeMux) {
 				}
 			}()
 			j.Logf("Deploying the tested build (%d files, fingerprint %s) to %s...", ws.FileCount, ws.Hash[:12], slug)
-			return deployWorkspace(j, slug, ws)
+			return withSiteLock(slug, func() error { return deployWorkspace(j, slug, ws) })
 		})
 		writeJSON(w, 200, map[string]any{"job": j.ID})
 	})

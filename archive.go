@@ -48,6 +48,9 @@ func cleanRel(p string) (string, error) {
 	if strings.HasPrefix(c, "__MACOSX/") || c == "__MACOSX" || skipNames[path.Base(c)] {
 		return "", nil
 	}
+	if !restorePathOK(c) {
+		return "", fmt.Errorf("unsafe or Windows-incompatible upload path: %q", c)
+	}
 	return c, nil
 }
 
@@ -57,6 +60,7 @@ func zipEntries(zipPath string) ([]srcEntry, func(), error) {
 		return nil, nil, fmt.Errorf("not a valid .zip file: %w", err)
 	}
 	var out []srcEntry
+	var total uint64
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() || !f.Mode().IsRegular() {
 			continue
@@ -69,6 +73,11 @@ func zipEntries(zipPath string) ([]srcEntry, func(), error) {
 		if rel == "" {
 			continue
 		}
+		if len(out) >= maxSiteFiles || f.UncompressedSize64 > uint64(maxSiteBytes)-total {
+			zr.Close()
+			return nil, nil, errors.New("ZIP exceeds site file or uncompressed size limits")
+		}
+		total += f.UncompressedSize64
 		f := f
 		out = append(out, srcEntry{Path: rel, Size: int64(f.UncompressedSize64), Open: func() (io.ReadCloser, error) { return f.Open() }})
 	}
