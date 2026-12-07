@@ -375,13 +375,15 @@ func execStep(ctx context.Context, p *Plan, st *PlanStep) (string, error) {
 		for {
 			ok, msg := guideHTTPS(slug)
 			if ok {
-				_ = withConfig(func(c *Config) error {
+				if err := withConfig(func(c *Config) error {
 					if x := findSite(c, slug); x != nil {
 						x.HTTPSActive = true
 					}
 					return nil
 				})
-				return "https://" + s.Domain + " is live with a padlock.", nil
+; err != nil {
+					return "", fmt.Errorf("certificate verified but could not save its state: %w", err)
+				}				return "https://" + s.Domain + " is live with a padlock.", nil
 			}
 			if time.Now().After(deadline) {
 				return "", fmt.Errorf("HTTPS is not working yet (%s). Certificates can take a few minutes; press Retry", msg)

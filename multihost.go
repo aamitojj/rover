@@ -719,7 +719,7 @@ func addServerJob(j *Job, slug, serverID, mode string) error {
 			return fmt.Errorf("%s already runs on %s", s.Name, p.Label)
 		}
 	}
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		x := findSite(c, slug)
 		if x.Replicas == nil {
 			x.Replicas = map[string]*Replica{}
@@ -727,7 +727,9 @@ func addServerJob(j *Job, slug, serverID, mode string) error {
 		x.Replicas[serverID] = &Replica{Status: "setting-up", Updated: time.Now().Format(time.RFC3339)}
 		return nil
 	})
-	fail := func(err error) error {
+; err != nil {
+		return err
+	}	fail := func(err error) error {
 		recordReplicas(slug, []targetResult{{serverID, err}}, "", false)
 		return err
 	}

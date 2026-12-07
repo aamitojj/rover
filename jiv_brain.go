@@ -436,14 +436,16 @@ func installBrainJob(j *Job, id string, gpu bool) error {
 	if err := fetchVerified(ctx, j, "Model", mirrorURL(js, m.File, m.URL), filepath.Join(dir, m.File), m.SHA256, m.Size, 4, 98); err != nil {
 		return err
 	}
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		if c.Jiv == nil {
 			c.Jiv = defaultJivSettings()
 		}
 		c.Jiv.Model, c.Jiv.ModelPath, c.Jiv.Runtime, c.Jiv.BrainOff, c.Jiv.GPU = m.ID, "", "", false, gpu
 		return nil
 	})
-	j.Step(2)
+; err != nil {
+		return fmt.Errorf("model downloaded but could not save brain settings: %w", err)
+	}	j.Step(2)
 	sctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	if _, _, err := brainSidecar.Ensure(sctx); err != nil {
