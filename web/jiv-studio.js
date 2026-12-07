@@ -3,10 +3,10 @@ route(/^\/jiv-studio$/, async () => {
   const v = view();
   const current = () => location.hash === "#/jiv-studio";
   v.innerHTML = '<div class="head"><h1>Jiv Project Studio</h1><a class="btn sm" href="#/command-center">Command Centre</a></div>' +
-    '<div class="card"><p>Scan a local project snapshot, ask local AI to explain check results and Rover analytics, or review a replacement for one text file. No production files or servers are changed. Static checks are not a complete security audit or application build.</p>' +
+    '<div class="card"><p>Scan a local project snapshot, ask local AI to explain check results and Rover analytics, or review coordinated replacements for up to three text files. No production files or servers are changed. Static checks are not a complete security audit or application build.</p>' +
     '<label for="studioProject">Project</label><select id="studioProject"></select>' +
     '<div class="row"><button class="primary" id="studioScan">Scan project</button><button id="studioInsights">AI insights</button></div><p id="studioStatus" role="status" class="small muted"></p></div>' +
-    '<div id="studioReport"></div><div class="card" id="studioEditor" hidden><h2>Review a file change</h2><label for="studioFile">Eligible text file</label><select id="studioFile"></select><label for="studioInstruction">Change instructions</label><textarea id="studioInstruction" rows="4" maxlength="4000" placeholder="Improve this page without changing its existing features."></textarea><button id="studioPropose">Generate and check replacement</button><div id="studioReview"></div></div>';
+    '<div id="studioReport"></div><div class="card" id="studioEditor" hidden><h2>Review a file change</h2><label for="studioFile">Eligible text file</label><select id="studioFile"></select><label for="studioRelated">Related files (optional; choose up to two using Ctrl)</label><select id="studioRelated" multiple size="5"></select><label for="studioInstruction">Change instructions</label><textarea id="studioInstruction" rows="4" maxlength="4000" placeholder="Improve this page without changing its existing features."></textarea><button id="studioPropose">Generate and check changes</button><div id="studioReview"></div></div><div class="card"><h2>Clone to staging</h2><p>Copy the selected project’s local website files into a draft of another existing project. No live site is changed.</p><label for="studioCloneTarget">Destination project</label><select id="studioCloneTarget"></select><button id="studioClone">Create staged copy</button><div id="studioCloneJob"></div></div>';
   const el = id => v.querySelector("#" + id);
   const status = el("studioStatus");
   const project = el("studioProject");
@@ -69,7 +69,8 @@ route(/^\/jiv-studio$/, async () => {
     if (!alive()) return;
     showReport(d.report);
     el("studioFile").replaceChildren();
-    for (const file of d.files || []) option(el("studioFile"), file, file);
+    el("studioRelated").replaceChildren();
+    for (const file of d.files || []) { option(el("studioFile"), file, file); option(el("studioRelated"), file, file); }
     review.replaceChildren();
     editor.hidden = !(d.files || []).length;
   });
@@ -83,37 +84,48 @@ route(/^\/jiv-studio$/, async () => {
   });
   el("studioPropose").onclick = () => withWork("Generating and checking a replacement locally…", async () => {
     review.replaceChildren();
-    const d = await api("POST", endpoint("propose"), {file:el("studioFile").value, instruction:el("studioInstruction").value.trim()});
+    const files = [...new Set([el("studioFile").value, ...Array.from(el("studioRelated").selectedOptions, x => x.value)])];
+    if (files.length > 3) throw new Error("Choose at most three files");
+    const d = await api("POST", endpoint("batch-propose"), {files, instruction:el("studioInstruction").value.trim()});
     if (!alive()) return;
-    textBlock(review, "h3", d.file);
     textBlock(review, "p", "Before: " + JSON.stringify(d.before) + " · After: " + JSON.stringify(d.after));
-    for (const [label, value] of [["Original",d.original],["Proposed replacement",d.replacement]]) {
-      textBlock(review, "h4", label);
-      const pre = textBlock(review, "pre", value);
-      pre.style.maxHeight = "320px"; pre.style.overflow = "auto";
+    for (const edit of d.edits) {
+      textBlock(review, "h3", edit.file);
+      for (const [label, value] of [["Original",edit.original],["Proposed replacement",edit.replacement]]) {
+        textBlock(review, "h4", label);
+        const pre = textBlock(review, "pre", value);
+        pre.style.maxHeight = "320px"; pre.style.overflow = "auto";
+      }
     }
+    if (d.blocked) { textBlock(review, "p", d.blocked); return; }
     const b = document.createElement("button");
     b.className = "primary";
-    b.textContent = "Approve and export reviewed ZIP";
-    b.onclick = () => withWork("Rechecking current snapshot and preparing ZIP…", async () => {
-      if (!window.confirm("Export this reviewed project copy? Nothing will be deployed.")) return;
-      const response = await fetch(endpoint("export"), {method:"POST", headers:{"X-Rover":"1","Content-Type":"application/json"}, body:JSON.stringify({file:d.file, sha256:d.sha256, replacement:d.replacement})});
-      if (!response.ok) { const data = await response.json(); throw new Error(data.error || "Export failed"); }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url; link.download = "rover-jiv-reviewed.zip";
-      document.body.append(link); link.click(); link.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    b.textContent = "Approve and save staging draft";
+    const job = document.createElement("div");
+    b.onclick = () => withWork("Rechecking and saving isolated draft…", async () => {
+      if (!window.confirm("Approve all reviewed changes? No website will be published.")) return;
+      const x = await api("POST", endpoint("batch-stage"), {confirmed:true, edits:d.edits.map(({file,sha256,replacement})=>({file,sha256,replacement}))});
+      await jobPanel(x.job, job, {title:"Saving staging draft", doneTitle:"Draft saved"});
     });
-    review.append(b);
-    textBlock(review, "p", "Export does not run the generated code. Test the ZIP before deploying.");
+    review.append(b, job);
+    const a = document.createElement("a");
+    a.href = "#/project/" + encodeURIComponent(project.value) + "/deploys";
+    a.textContent = "Open deployment history to preview or publish";
+    review.append(a);
+    textBlock(review, "p", "Generated code is not executed by these static checks. Preview and test before publishing.");
+  });
+  el("studioClone").onclick = () => withWork("Creating staged copy…", async () => {
+    const target = el("studioCloneTarget").value;
+    if (!target || target === project.value) throw new Error("Choose a different destination project");
+    if (!window.confirm("Copy website files into the destination as an unpublished draft?")) return;
+    const x = await api("POST", endpoint("clone-stage"), {target, confirmed:true});
+    await jobPanel(x.job, el("studioCloneJob"), {title:"Creating staged copy", doneTitle:"Staged copy saved"});
   });
   try {
     const data = await api("GET", "/api/sites");
     if (!alive()) return;
     for (const site of data.sites || (Array.isArray(data) ? data : [])) {
-      if (site.slug && !site.archived) option(project, site.slug, site.name || site.slug);
+      if (site.slug && !site.archived) { option(project, site.slug, site.name || site.slug); option(el("studioCloneTarget"), site.slug, site.name || site.slug); }
     }
     if (!project.options.length) {
       status.textContent = "No local projects available.";
