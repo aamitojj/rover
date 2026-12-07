@@ -161,7 +161,7 @@ var connectProfile = func(c *Config, p *ServerProfile) (*sshState, error) {
 	if port == 0 {
 		port = 22
 	}
-	client, err := ssh.Dial("tcp", net.JoinHostPort(p.ServerIP, strconv.Itoa(port)), conf)
+	client, err := dialSSHBounded(net.JoinHostPort(p.ServerIP, strconv.Itoa(port)), conf)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach %s (%s): %w", p.Label, p.ServerIP, err)
 	}
@@ -177,17 +177,10 @@ var connectProfile = func(c *Config, p *ServerProfile) (*sshState, error) {
 // session the user opened).
 func runnerFor(c *Config, p *ServerProfile) (runner, error) {
 	if p.ID == c.ActiveServer {
-		if !sshS.connected() {
-			if (c.ManagedKey != "" || c.SSHKeyPath != "") && c.HostKey != "" {
-				if _, _, err := connectSSH("", ""); err != nil {
-					return nil, fmt.Errorf("reconnecting to %s: %w", p.Label, err)
-				}
-			}
-			if !sshS.connected() {
-				return nil, errNotConnected
-			}
+		if err := reconnectSavedSSH(*c); err != nil {
+			return nil, fmt.Errorf("reconnecting to %s: %w", p.Label, err)
 		}
-		return sshRunner{sshS}, nil
+		return activeSSHRunner{expected: *c}, nil
 	}
 	st, err := connectProfile(c, p)
 	if err != nil {
@@ -329,11 +322,25 @@ func deployToTargets(j *Job, c *Config, s *Site, ids []string, tarball string, f
 			}
 			sl.tmp = remoteTmpFor(t.r, s.Slug)
 			last := time.Time{}
-			sl.err = t.r.Upload(tarball, sl.tmp, func(done, total int64) {
+			progress := func(done, total int64) {
 				if time.Since(last) > 3*time.Second || done == total {
 					last = time.Now()
 					j.Logf("[%s] sent %.1f / %.1f MB", sl.label, float64(done)/1e6, float64(total)/1e6)
 				}
+			}
+			sl.err = retryArchiveUpload(func(attempt int) error {
+				if attempt > 0 {
+					j.Logf("[%s] SSH interrupted; retrying the complete archive before publishing.", sl.label)
+					fresh, err := openTarget(c, s, sl.id)
+					if err != nil {
+						return err
+					}
+					if fresh.thisPC || fresh.ID != t.ID || fresh.root != t.root {
+						return errors.New("hosting target changed during retry")
+					}
+					sl.t = fresh
+				}
+				return sl.t.r.Upload(tarball, sl.tmp, progress)
 			})
 		}(sl)
 	}
@@ -382,7 +389,10 @@ func deployToTargets(j *Job, c *Config, s *Site, ids []string, tarball string, f
 			pe.Reasons[sl.id] = shortErr(sl.err)
 		}
 	}
-	recordReplicas(s.Slug, results, release, anyLive && !resync)
+	if err := recordReplicas(s.Slug, results, release, anyLive && !resync); err != nil {
+		j.Logf("Remote deployment results: %d switched, %d failed.", len(pe.Live), len(pe.Failed))
+		return fmt.Errorf("deployment results could not be saved locally: %w", err)
+	}
 	if len(pe.Failed) > 0 {
 		return pe
 	}
@@ -414,12 +424,12 @@ func slots2results[T any](xs []T, f func(T) (string, error)) []targetResult {
 
 // recordReplicas saves each server's outcome; with setLive the project's
 // release moves to the new one.
-func recordReplicas(slug string, res []targetResult, release string, setLive bool) {
+func recordReplicas(slug string, res []targetResult, release string, setLive bool) error {
 	now := time.Now().Format(time.RFC3339)
-	_ = withConfig(func(c *Config) error {
+	return withConfig(func(c *Config) error {
 		s := findSite(c, slug)
 		if s == nil {
-			return nil
+			return errors.New("project removed before saving hosting results")
 		}
 		if s.Replicas == nil {
 			s.Replicas = map[string]*Replica{}
@@ -460,6 +470,8 @@ func publishOnTarget(ctx context.Context, j *Job, s *Site, t *serverTarget, tmp,
 	}
 	script := releaseScriptOpts(t.base(s.Slug), tmp, release, &site, conf, opts)
 	w := &prefixWriter{j: j, prefix: "[" + t.Label + "] "}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
 	err := t.r.Run(ctx, script, w)
 	w.flush()
 	return err
@@ -592,7 +604,9 @@ func activateAll(slug, release string) error {
 			bad = append(bad, fmt.Sprintf("%s: %s", serverLabel(&c, id), shortErr(errs[i])))
 		}
 	}
-	recordReplicas(slug, res, release, len(bad) < len(ids))
+	if err := recordReplicas(slug, res, release, len(bad) < len(ids)); err != nil {
+		return fmt.Errorf("rollback ran on remote servers, but local state could not be saved: %w", err)
+	}
 	if len(bad) > 0 {
 		return fmt.Errorf("switched on %d of %d servers. Not switched: %s", len(ids)-len(bad), len(ids), strings.Join(bad, "; "))
 	}

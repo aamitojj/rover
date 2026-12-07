@@ -96,7 +96,7 @@ func runHealthFor(slugs []string) map[string]*HealthResult {
 	var mu sync.Mutex
 	sem := make(chan struct{}, 6)
 	for _, s := range c.Sites {
-		if (slugs != nil && !want[s.Slug]) || s.LastDeploy == "" {
+		if s.Disabled || (slugs != nil && !want[s.Slug]) || s.LastDeploy == "" {
 			continue
 		}
 		u := healthURL(s)

@@ -2,7 +2,7 @@
 route(/^\/jiv-workbench$/, async () => {
   const v = view();
   v.innerHTML = '<div class="head"><h1>Jiv Workbench</h1><a class="btn sm" href="#/command-center">Command Centre</a></div>' +
-    '<div class="card"><h2>Project batch editing</h2><p>Generate changes locally for up to eight selected or new files, review all replacements, then export an isolated ZIP. No deployment or shell execution.</p><label>Project<select id="wbProject"></select></label><button id="wbLoad">List eligible files</button><label>Existing files (Ctrl-click to select several)<select id="wbFiles" multiple size="6"></select></label><label>New file paths, one per line (optional)<textarea id="wbNew" rows="3"></textarea></label><label>Instructions<textarea id="wbInstruction" rows="5" maxlength="4000"></textarea></label><div class="row"><button id="wbPropose" class="primary">Generate batch</button><button id="wbSEO">SEO audit</button><button id="wbGoogle">Google analytics insights</button></div><p id="wbStatus" role="status"></p><div id="wbResult"></div></div>' +
+    '<div class="card"><h2>Project batch editing</h2><p>Generate changes locally for up to eight selected or new files, review all replacements, then export an isolated ZIP. No deployment or shell execution.</p><label>Project<select id="wbProject"></select></label><button id="wbLoad">List eligible files</button><label>Existing files (Ctrl-click to select several)<select id="wbFiles" multiple size="6"></select></label><label>New file paths, one per line (optional)<textarea id="wbNew" rows="3"></textarea></label><label>Instructions<textarea id="wbInstruction" rows="5" maxlength="4000"></textarea></label><div class="row"><button id="wbPropose" class="primary">Generate batch</button><button id="wbSEO">SEO audit</button><button id="wbGoogle">Google Analytics insights</button></div><p id="wbStatus" role="status"></p><div id="wbResult"></div></div>' +
     '<div class="card"><h2>Public reference research</h2><p>Search Wikipedia introductions as starting references. Your query is sent to Wikipedia; do not include private information. Local AI can summarise the extracts, but primary-source verification is still required.</p><label>Public topic<input id="wbQuery" maxlength="300"></label><label class="check"><input id="wbSummarize" type="checkbox">Summarise using local AI</label><button id="wbResearch">Find references</button><div id="wbSources"></div></div>';
   const e = id => v.querySelector("#" + id);
   const project = e("wbProject"), status = e("wbStatus"), result = e("wbResult");
@@ -41,14 +41,14 @@ route(/^\/jiv-workbench$/, async () => {
   };
   project.onchange = () => { e("wbFiles").replaceChildren(); result.replaceChildren(); };
   e("wbLoad").onclick = () => work("Loading eligible files…", async () => {
-    if (!project.value) throw new Error("Choose a project");
+    if (!project.value) throw new Error("Choose a project first.");
     const d = await api("GET", "/api/jiv/studio/" + encodeURIComponent(project.value) + "/scan");
     if (!alive()) return;
     e("wbFiles").replaceChildren();
     for (const name of d.files || []) option(e("wbFiles"), name, name);
   });
   e("wbPropose").onclick = () => work("Generating local proposals; keep this page open…", async () => {
-    if (!project.value) throw new Error("Choose a project");
+    if (!project.value) throw new Error("Choose a project first.");
     result.replaceChildren();
     const d = await api("POST", endpoint("propose"), {
       files:Array.from(e("wbFiles").selectedOptions, o=>o.value),
@@ -76,7 +76,7 @@ route(/^\/jiv-workbench$/, async () => {
     });
   });
   e("wbSEO").onclick = () => work("Auditing static HTML…", async () => {
-    if (!project.value) throw new Error("Choose a project");
+    if (!project.value) throw new Error("Choose a project first.");
     const d = await api("GET", endpoint("seo"));
     if (!alive()) return;
     result.replaceChildren();
@@ -92,7 +92,7 @@ route(/^\/jiv-workbench$/, async () => {
     }
   });
   e("wbGoogle").onclick = () => work("Retrieving assigned Google reports and local analysis…", async () => {
-    if (!project.value) throw new Error("Choose a project");
+    if (!project.value) throw new Error("Choose a project first.");
     const d = await api("POST", endpoint("google"), {analyze:true});
     if (!alive()) return;
     result.replaceChildren(); put(result, "p", d.note); pre(result, d.observations);

@@ -321,11 +321,22 @@ func routes() http.Handler {
 	mux.HandleFunc("POST /api/server", apiSaveServer)
 	mux.HandleFunc("POST /api/ssh/connect", apiSSHConnect)
 	mux.HandleFunc("POST /api/ssh/disconnect", func(w http.ResponseWriter, r *http.Request) {
+		sshConnectMu.Lock()
+		defer sshConnectMu.Unlock()
 		sshS.close()
+		sshS.mu.Lock()
+		sshS.paused = true
+		sshS.lastError = "Manually disconnected"
+		sshS.mu.Unlock()
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/ssh/forget-hostkey", func(w http.ResponseWriter, r *http.Request) {
-		_ = withConfig(func(c *Config) error { c.HostKey = ""; return nil })
+		sshConnectMu.Lock()
+		defer sshConnectMu.Unlock()
+		if err := withConfig(func(c *Config) error { c.HostKey = ""; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		sshS.close()
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
@@ -377,7 +388,9 @@ func routes() http.Handler {
 	mux.HandleFunc("DELETE /api/sites/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
 		keep := r.URL.Query().Get("keep_files") == "1"
-		j := newJob("delete", func(j *Job) error { return deleteSiteJob(j, slug, keep) })
+		j := newJob("delete", func(j *Job) error {
+			return withSiteLock(slug, func() error { return deleteSiteJob(j, slug, keep) })
+		})
 		writeJSON(w, 200, map[string]any{"job": j.ID})
 	})
 	mux.HandleFunc("POST /api/sites/{slug}/deploy", apiDeploy)
@@ -497,17 +510,22 @@ func apiSaveServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_ = withConfig(func(c *Config) error {
-		if c.ServerIP != req.IP {
-			c.HostKey = "" // new server: pin its key on next connect
-		}
-		c.ServerIP, c.SSHPort, c.SSHUser, c.SSHKeyPath = req.IP, req.Port, strings.TrimSpace(req.User), req.KeyPath
+	sshConnectMu.Lock()
+	defer sshConnectMu.Unlock()
+	old := snapshotConfig()
+	if err := withConfig(func(c *Config) error {
+		selectSavedSSHProfile(c, req.IP, req.Port, strings.TrimSpace(req.User), req.KeyPath)
 		if c.CoolifyURL == "" || strings.Contains(c.CoolifyURL, ":8000") {
 			c.CoolifyURL = "http://" + req.IP + ":8000"
 		}
 		return nil
-	})
-	sshS.close()
+	}); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if !sameSSHServer(old, snapshotConfig()) {
+		sshS.close()
+	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -560,7 +578,7 @@ func apiSaveCoolify(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		if req.URL != "" {
 			c.CoolifyURL = req.URL
 		}
@@ -569,7 +587,10 @@ func apiSaveCoolify(w http.ResponseWriter, r *http.Request) {
 		}
 		c.APIViaSSH = req.APIViaSSH
 		return nil
-	})
+	}); err != nil {
+		writeErr(w, err)
+		return
+	}
 	apiCoolifyTest(w, r)
 }
 
@@ -591,7 +612,10 @@ func apiCoolifyTest(w http.ResponseWriter, r *http.Request) {
 	}
 	c := snapshotConfig()
 	if c.ServerUUID == "" && len(srv) > 0 {
-		_ = withConfig(func(c *Config) error { c.ServerUUID = srv[0].UUID; return nil })
+		if err := withConfig(func(c *Config) error { c.ServerUUID = srv[0].UUID; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "version": v, "servers": srv})
 }
@@ -614,6 +638,7 @@ func apiSites(w http.ResponseWriter, r *http.Request) {
 		State      string        `json:"state"` // live | down | busy | unknown | new
 		Health     *HealthResult `json:"health,omitempty"`
 		LastStatus string        `json:"last_status,omitempty"`
+		Engine     string        `json:"hosting_engine,omitempty"`
 	}
 	health := healthSnapshot()
 	rows := make([]row, 0, len(c.Sites))
@@ -654,8 +679,14 @@ func apiSites(w http.ResponseWriter, r *http.Request) {
 			sc.Access = &SiteAccess{User: sc.Access.User}
 		}
 		rw := row{Site: &sc, Status: st, FQDN: a.FQDN, State: liveState(st)}
+		if p := hostingProfile(&c, s); p != nil {
+			rw.Engine = p.Engine
+		}
 		if s.LastDeploy == "" {
 			rw.State = "new"
+		}
+		if s.Disabled {
+			rw.State, rw.Status = "down", "disabled"
 		}
 		if h, ok := health[s.Slug]; ok {
 			rw.Health = &h
@@ -859,6 +890,9 @@ func apiSetDomain(w http.ResponseWriter, r *http.Request) {
 		s := findSite(c, slug)
 		if s == nil {
 			return errors.New("unknown site")
+		}
+		if s.Domain != d || s.IncludeWWW != req.WWW {
+			s.HTTPSActive = false
 		}
 		s.Domain, s.IncludeWWW, s.DomainLive = d, req.WWW, false
 		return nil

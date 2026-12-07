@@ -17,6 +17,9 @@ import (
 func registerNginxDirectRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/servers/{id}/engine", apiSetServerEngine)
 	mux.HandleFunc("POST /api/sites/{slug}/ssl/certbot", apiCertbot)
+	mux.HandleFunc("POST /api/sites/{slug}/serving", apiDirectServing)
+	mux.HandleFunc("GET /api/direct/sites", apiDirectImportList)
+	mux.HandleFunc("POST /api/direct/import", apiDirectImport)
 }
 
 func apiSetServerEngine(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +104,11 @@ func apiCertbot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errors.New("Certbot setup is only supported for Nginx Direct projects"))
 		return
 	}
-	email := firstNonEmpty(c.AdminEmail, "admin@"+s.Domain)
+	if s.Disabled {
+		writeErr(w, errors.New("enable the project before requesting a certificate"))
+		return
+	}
+	email := firstNonEmpty(p.AdminEmail, c.AdminEmail, "admin@"+s.Domain)
 	hosts := siteHosts(s)
 	j := newJob("certbot", func(j *Job) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -110,7 +117,16 @@ func apiCertbot(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if err := r.Run(ctx, certbotScript(s.Slug, email, hosts), j); err != nil {
+		if err := withSiteLock(slug, func() error {
+			current, err := siteOr404(slug)
+			if err != nil {
+				return err
+			}
+			if current.Disabled || current.Server != s.Server || current.Domain != s.Domain || current.IncludeWWW != s.IncludeWWW {
+				return errors.New("project settings changed before SSL setup")
+			}
+			return r.Run(ctx, certbotScript(s.Slug, email, hosts), j)
+		}); err != nil {
 			return err
 		}
 		for _, h := range hosts {
@@ -118,13 +134,14 @@ func apiCertbot(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("certificate command completed, but HTTPS verification failed for %s: %w", h, err)
 			}
 		}
-		_ = withConfig(func(c *Config) error {
-			if st := findSite(c, slug); st != nil {
-				st.HTTPSActive = true
+		return withConfig(func(c *Config) error {
+			st := findSite(c, slug)
+			if st == nil || st.Server != s.Server || st.Domain != s.Domain || st.IncludeWWW != s.IncludeWWW {
+				return errors.New("project changed before saving verified HTTPS status")
 			}
+			st.HTTPSActive = true
 			return nil
 		})
-		return nil
 	})
 	writeJSON(w, 200, map[string]any{"job": j.ID})
 }
@@ -200,7 +217,7 @@ swap_advice() {
 }
 
 open_ports() {
-  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi active; then
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status: active'; then
     ufw allow 80/tcp || true
     ufw allow 443/tcp || true
     echo "Opened 80 and 443 in ufw (firewall was already active)."
@@ -239,43 +256,73 @@ echo ok
 }
 
 func certbotScript(slug, email string, hosts []string) string {
+	if !validSlug(slug) {
+		return "echo 'Invalid project ID' >&2; exit 1"
+	}
 	var names []string
 	for _, h := range hosts {
 		h = strings.TrimSpace(strings.ToLower(h))
-		if h != "" && !strings.ContainsAny(h, " \t\n\"'`$;&|<>") {
-			names = append(names, h)
+		if validCertHost(h) {
+			names = append(names, " -d "+shellQuote(h))
 		}
 	}
 	if len(names) == 0 {
-		return "echo 'no host names' >&2; exit 1"
+		return "echo 'No valid host names' >&2; exit 1"
 	}
-	// email is quoted; names are allowlisted above.
-	dargs := ""
-	for _, n := range names {
-		dargs += " -d " + n
-	}
-	return fmt.Sprintf(`set -eu
-EMAIL=%s
-if ! command -v certbot >/dev/null 2>&1; then
+	return "set -eu\nBASE=" + shellQuote(siteDir(slug)) + "\nEMAIL=" + shellQuote(email) + "\n" +
+		liteShellFuncs(slug) + directSwitchFuncs(slug) + fmt.Sprintf(`
+hp_switch_guard
+if [ -f "$BASE/nginx/.disabled" ]; then echo "Enable the project first." >&2; exit 1; fi
+if ! command -v certbot >/dev/null 2>&1 || ! certbot plugins --text 2>/dev/null | grep -q '^\\* nginx'; then
   if command -v apt-get >/dev/null 2>&1; then
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -y && apt-get install -y certbot python3-certbot-nginx || apt-get install -y certbot
+    apt-get update -y
+    apt-get install -y certbot python3-certbot-nginx
   elif command -v dnf >/dev/null 2>&1; then
-    dnf install -y certbot || dnf install -y python3-certbot-nginx || true
+    dnf install -y certbot python3-certbot-nginx
+  else
+    echo "Install Certbot and its nginx plugin first." >&2; exit 1
   fi
 fi
-if ! command -v certbot >/dev/null 2>&1; then
-  echo "certbot is not installed and could not be installed automatically." >&2
-  exit 1
+certbot plugins --text | grep -q '^\\* nginx' || { echo "Certbot nginx plugin unavailable." >&2; exit 1; }
+nginx -t
+if grep -E '^[[:space:]]*ssl_certificate[[:space:]]' "$BASE/nginx/default.conf" | grep -v 'ssl-cert-snakeoil.pem' | grep -vF "/rover-$HP_SWITCH_SLUG/fullchain.pem" >/dev/null; then
+  echo "Custom certificate detected; manage it externally or migrate it explicitly. Rover will not replace it." >&2; exit 1
 fi
-# HTTP-01 via nginx plugin when available, else webroot under the project folder.
-if certbot --help 2>&1 | grep -q nginx; then
-  certbot --nginx --agree-tos --non-interactive --redirect -m "$EMAIL" --keep-until-expiry%s
-else
-  mkdir -p /var/www/letsencrypt
-  certbot certonly --webroot -w /var/www/letsencrypt --agree-tos --non-interactive -m "$EMAIL" --keep-until-expiry%s
+# Obtain a named certificate without permanently rewriting the site config.
+certbot certonly --nginx --cert-name %s --agree-tos --non-interactive -m "$EMAIL" --keep-until-expiry --expand --deploy-hook 'nginx -t && nginx -s reload'%s
+hp_switch_begin
+trap hp_switch_exit EXIT
+hp_conf_install "$BASE/nginx/default.conf"
+grep -Fq "/rover-$HP_SWITCH_SLUG/fullchain.pem" "$BASE/nginx/default.conf" || { echo "Managed certificate not installed in nginx config." >&2; exit 1; }
+hp_reload
+hp_switch_commit
+if command -v systemctl >/dev/null 2>&1; then
+  if systemctl enable --now certbot.timer 2>/dev/null || systemctl enable --now certbot-renew.timer 2>/dev/null; then
+    echo "Certificate renewal timer enabled."
+  elif systemctl is-active --quiet certbot.timer || systemctl is-active --quiet certbot-renew.timer; then
+    echo "Certificate renewal timer already active."
+  else
+    echo "WARNING: Certificate renewal timer not verified. Check the host's Certbot cron or timer." >&2
+  fi
 fi
-nginx -t && (systemctl reload nginx 2>/dev/null || nginx -s reload)
-echo ok
-`, shellQuote(email), dargs, dargs)
+echo "Certificate installed; Rover will verify HTTPS."
+`, shellQuote("rover-"+slug), strings.Join(names, ""))
+}
+
+func validCertHost(h string) bool {
+	if len(h) > 253 || !strings.Contains(h, ".") {
+		return false
+	}
+	for _, label := range strings.Split(h, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }

@@ -46,6 +46,7 @@ func backgroundOn(c *Config) bool { return c.BackgroundChecks == nil || *c.Backg
 type bgState struct {
 	mu           sync.Mutex
 	lastConnect  time.Time
+	connectFails int
 	lastDomain   map[string]time.Time
 	health       map[string]bool // last known up/down
 	lastHealth   time.Time
@@ -57,6 +58,21 @@ type bgState struct {
 var bg = &bgState{lastDomain: map[string]time.Time{}, health: map[string]bool{}, watchSig: map[string]string{}, watchPending: map[string]string{}, watchBusy: map[string]bool{}}
 
 func startBackground(ctx context.Context) {
+	go func() {
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		for {
+			c := snapshotConfig()
+			if backgroundOn(&c) {
+				bgReconnect(&c, time.Now())
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	go func() {
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
@@ -79,7 +95,6 @@ func backgroundTick(ctx context.Context, now time.Time) {
 	if !backgroundOn(&c) {
 		return
 	}
-	bgReconnect(&c, now)
 	commitPollTick(ctx, now)
 	domainTick(now)
 	httpsTick()
@@ -99,14 +114,23 @@ func backgroundTick(ctx context.Context, now time.Time) {
 
 // bgReconnect re-opens SSH with a saved key and pinned host (never a password).
 func bgReconnect(c *Config, now time.Time) {
-	if sshS.connected() || (c.ManagedKey == "" && c.SSHKeyPath == "") || c.ServerIP == "" || c.HostKey == "" {
+	_, paused := sshS.diagnostic()
+	if sshS.connected() {
+		bg.connectFails = 0
 		return
 	}
-	if now.Sub(bg.lastConnect) < 2*time.Minute {
+	if paused || (c.ManagedKey == "" && c.SSHKeyPath == "") || c.ServerIP == "" || c.HostKey == "" {
+		return
+	}
+	if now.Sub(bg.lastConnect) < sshRetryDelay(bg.connectFails) {
 		return
 	}
 	bg.lastConnect = now
-	_, _, _ = connectSSH("", "")
+	if err := reconnectSavedSSH(*c); err != nil {
+		bg.connectFails++
+	} else {
+		bg.connectFails = 0
+	}
 }
 
 // applyDomainNow points the site's Coolify app at its domain(s) and redeploys
@@ -140,12 +164,16 @@ func applyDomainNow(slug string, force bool) (string, error) {
 	if err := api.Deploy(s.AppUUID); err != nil {
 		return "", err
 	}
-	_ = withConfig(func(c *Config) error {
-		if x := findSite(c, slug); x != nil {
-			x.DomainLive, x.PendingNS = true, nil
+	if err := withConfig(func(c *Config) error {
+		x := findSite(c, slug)
+		if x == nil || x.Domain != s.Domain || x.IncludeWWW != s.IncludeWWW {
+			return errors.New("project domain changed while applying it")
 		}
+		x.DomainLive, x.PendingNS = true, nil
 		return nil
-	})
+	}); err != nil {
+		return "", err
+	}
 	return domains, nil
 }
 
@@ -163,7 +191,7 @@ func domainTick(now time.Time) {
 		return
 	}
 	for _, s := range c.Sites {
-		if s.Domain == "" || s.DomainLive || !onActive(&c, s) {
+		if s.Disabled || s.Domain == "" || s.DomainLive || !onActive(&c, s) {
 			continue
 		}
 		bg.mu.Lock()
@@ -186,7 +214,11 @@ func domainTick(now time.Time) {
 			continue
 		}
 		if _, err := applyDomainNow(s.Slug, false); err == nil {
-			notify("success", s.Slug, fmt.Sprintf("DNS for %s is ready. The site is being switched to it; HTTPS follows in a minute or two.", s.Domain))
+			message := fmt.Sprintf("DNS for %s is ready. Domain configuration applied; HTTPS verification is pending.", s.Domain)
+			if p := hostingProfile(&c, s); p != nil && p.Engine == "lite" {
+				message = fmt.Sprintf("DNS for %s is ready. Use Project settings > Set up HTTPS to request a certificate.", s.Domain)
+			}
+			notify("success", s.Slug, message)
 		}
 	}
 }
@@ -203,7 +235,7 @@ var tlsCheck = func(host string) error {
 func httpsTick() {
 	c := snapshotConfig()
 	for _, s := range c.Sites {
-		if s.Domain == "" || !s.DomainLive || s.HTTPSActive {
+		if s.Disabled || s.Domain == "" || !s.DomainLive || s.HTTPSActive {
 			continue
 		}
 		if err := tlsCheck(s.Domain); err != nil {
@@ -246,7 +278,7 @@ func healthTick() {
 		if s.HTTPSActive {
 			u = "https://" + s.Domain
 		}
-		if u == "" || s.LastDeploy == "" {
+		if s.Disabled || u == "" || s.LastDeploy == "" {
 			continue
 		}
 		err := healthGet(u)
@@ -294,7 +326,7 @@ func folderSignature(root string) (string, error) {
 func watchTick() {
 	c := snapshotConfig()
 	for _, s := range c.Sites {
-		if !s.Watch || s.WatchPath == "" || !onActive(&c, s) {
+		if s.Disabled || !s.Watch || s.WatchPath == "" || !onActive(&c, s) {
 			continue
 		}
 		sig, err := folderSignature(s.WatchPath)
@@ -351,8 +383,10 @@ func startWatchDeploy(slug, path string) {
 					err = deployWorkspace(j, slug, ws)
 				}
 			}
-			if err != nil && alertFailOn(slug) {
-				notify("warn", slug, "Watch folder deploy failed: "+err.Error())
+			if err != nil {
+				if alertFailOn(slug) {
+					notify("warn", slug, "Watch folder deploy failed: "+err.Error())
+				}
 			} else {
 				notify("success", slug, "Changes in "+path+" were published.")
 			}
@@ -384,7 +418,9 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 		case !sshS.connected():
 			stage = "disconnected"
 		}
+		sshError, sshPaused := sshS.diagnostic()
 		writeJSON(w, 200, map[string]any{
+			"ssh_error": sshError, "ssh_paused": sshPaused,
 			"version": Version, "app_mode": appMode, "app_mode_reason": appModeReason, "stage": stage,
 			"server_ip": c.ServerIP, "ssh_connected": sshS.connected(), "managed_key": c.ManagedKey != "", "uses_key_file": c.SSHKeyPath != "",
 			"coolify_url": c.CoolifyURL, "token_set": c.CoolifyToken != "", "admin_email": c.AdminEmail, "admin_password_set": c.AdminPassword != "",
@@ -402,16 +438,22 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"notices": out})
 	})
 	mux.HandleFunc("POST /api/notices/read", func(w http.ResponseWriter, r *http.Request) {
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			for i := range c.Notices {
 				c.Notices[i].Read = true
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("DELETE /api/notices", func(w http.ResponseWriter, r *http.Request) {
-		_ = withConfig(func(c *Config) error { c.Notices = nil; return nil })
+		if err := withConfig(func(c *Config) error { c.Notices = nil; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/background", func(w http.ResponseWriter, r *http.Request) {
@@ -422,7 +464,10 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		_ = withConfig(func(c *Config) error { c.BackgroundChecks = &req.Enabled; return nil })
+		if err := withConfig(func(c *Config) error { c.BackgroundChecks = &req.Enabled; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	// Coolify admin login created by Rover (shown only on request, local UI only).
@@ -452,11 +497,17 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		_ = withConfig(func(c *Config) error { c.CloudflareToken = enc; return nil })
+		if err := withConfig(func(c *Config) error { c.CloudflareToken = enc; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("DELETE /api/cloudflare", func(w http.ResponseWriter, r *http.Request) {
-		_ = withConfig(func(c *Config) error { c.CloudflareToken = ""; return nil })
+		if err := withConfig(func(c *Config) error { c.CloudflareToken = ""; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("GET /api/dns/host", func(w http.ResponseWriter, r *http.Request) {

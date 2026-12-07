@@ -198,6 +198,9 @@ echo ok`, shellQuote(siteDir(slug)), placeholderHTML, defaultNginxConf(), "HPCON
 // deployWorkspace publishes exactly the tested files of ws plus the nginx
 // config generated from its rules.
 func deployWorkspace(j *Job, slug string, ws *Workspace) error {
+	if s, err := siteOr404(slug); err == nil && s.Disabled && !ws.draft {
+		return errors.New("project is disabled; enable it before publishing")
+	}
 	if err := ws.verifyUnchanged(); err != nil {
 		return err
 	}
@@ -350,13 +353,17 @@ func deploySiteJobX(j *Job, slug, tarball string, files int, size int64, conf st
 	if err := runRemote(ctx, script, j); err != nil {
 		return err
 	}
-	_ = withConfig(func(c *Config) error {
-		if s := findSite(c, slug); s != nil {
-			s.LastDeploy = time.Now().Format(time.RFC3339)
-			s.Release = release
+	if err := withConfig(func(c *Config) error {
+		s := findSite(c, slug)
+		if s == nil {
+			return errors.New("project removed during publishing")
 		}
+		s.LastDeploy = time.Now().Format(time.RFC3339)
+		s.Release = release
 		return nil
-	})
+	}); err != nil {
+		return fmt.Errorf("remote release switched, but local state could not be saved: %w", err)
+	}
 	if !site.ConfMount && site.AppUUID != "" {
 		j.Logf("This site was created with Rover 0.1: adding the rules mount (%s/nginx -> /etc/nginx/conf.d) so _redirects/_headers work...", siteDir(slug))
 		api, err := newCoolify()
@@ -406,6 +413,9 @@ func listReleases(slug string) ([]string, string, error) {
 var releaseRe = regexp.MustCompile(`^([0-9]{8}-[0-9]{6}|initial)$`)
 
 func activateRelease(slug, release string) error {
+	if s, err := siteOr404(slug); err == nil && s.Disabled {
+		return errors.New("enable the project before switching releases")
+	}
 	if !releaseRe.MatchString(release) {
 		return errors.New("invalid release name")
 	}
@@ -435,8 +445,11 @@ func activateScript(base, release, app string, lite bool, slug string, hosts []s
 	delim := "HPCONF_" + randHex(8)
 	funcs, def := confShellFuncs, strings.TrimRight(defaultNginxConf(), "\n")
 	install := `hp_conf_install "$CONF" >/dev/null`
+	begin, finish := "", ""
 	if lite {
-		funcs = liteShellFuncs(slug)
+		funcs = liteShellFuncs(slug) + directSwitchFuncs(slug)
+		begin = `hp_switch_begin; trap hp_switch_exit EXIT`
+		finish = `hp_switch_commit`
 		def = strings.TrimRight(liteConf(defaultNginxConf(), slug, base, hosts), "\n")
 		// Older releases hold the container form of the rules: convert on the fly.
 		install = `hp_conf_install "$CONF"`
@@ -446,6 +459,7 @@ BASE=%[1]s
 APP=%[3]s
 %[4]s
 test -d "$BASE/releases/%[2]s"
+%[8]s
 if [ -d "$BASE/nginx" ]; then
   mkdir -p "$BASE/nginx-releases"
   cat > "$BASE/nginx-releases/_default.conf" <<'%[6]s'
@@ -453,12 +467,13 @@ if [ -d "$BASE/nginx" ]; then
 %[6]s
   CONF="$BASE/nginx-releases/%[2]s.conf"
   [ -f "$CONF" ] || CONF="$BASE/nginx-releases/_default.conf"
-  %[7]s || { echo "nginx rejected the rules of release %[2]s; nothing was changed" >&2; exit 1; }
+  %[7]s || { echo "nginx rejected the rules of release %[2]s; see recovery diagnostics" >&2; exit 1; }
 fi
 ln -sfn "releases/%[2]s" "$BASE/html.new"
 mv -Tf "$BASE/html.new" "$BASE/html" 2>/dev/null || { rm -f "$BASE/html.new" "$BASE/html"; ln -s "releases/%[2]s" "$BASE/html"; }
 hp_reload
-echo ok`, shellQuote(base), release, shellQuote(app), funcs, def, delim, install)
+%[9]s
+echo ok`, shellQuote(base), release, shellQuote(app), funcs, def, delim, install, begin, finish)
 }
 
 func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
@@ -466,6 +481,15 @@ func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
 	site := findSite(&c, slug)
 	if site == nil {
 		return errors.New("unknown site")
+	}
+	if !validSlug(slug) {
+		return errors.New("invalid project id")
+	}
+	if multiServer(site) {
+		return errors.New("remove extra hosting replicas before deleting this project")
+	}
+	if p := hostingProfile(&c, site); p != nil && p.Engine == "lite" {
+		return deleteDirectSite(j, &c, site, p, keepFiles)
 	}
 	api, err := newCoolify()
 	if err != nil {
@@ -494,20 +518,20 @@ func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
 			time.Sleep(3 * time.Second)
 		}
 		if lastErr != nil {
-			j.Logf("  WARNING: could not delete the project yet (%v). Delete it later in the Coolify dashboard.", lastErr)
+			return fmt.Errorf("Coolify application deletion started, but project removal failed; retry: %w", lastErr)
 		}
 	}
 	if !keepFiles {
 		if sshS.connected() {
 			j.Logf("Removing files %s on the server...", siteDir(slug))
 			if out, err := runRemoteOutput(context.Background(), "rm -rf -- "+shellQuote(siteDir(slug))); err != nil {
-				j.Logf("  WARNING: %v %s", err, out)
+				return fmt.Errorf("project removal incomplete; remote files were not confirmed deleted: %w: %s", err, out)
 			}
 		} else {
-			j.Logf("Not connected over SSH: files in %s were left on the server.", siteDir(slug))
+			return errors.New("project removal incomplete: reconnect SSH to remove the requested files, or retry with Keep files")
 		}
 	}
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		out := c.Sites[:0]
 		for _, s := range c.Sites {
 			if s.Slug != slug {
@@ -516,7 +540,9 @@ func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
 		}
 		c.Sites = out
 		return nil
-	})
+	}); err != nil {
+		return fmt.Errorf("remote removal completed but local configuration could not be saved: %w", err)
+	}
 	j.Logf("Site %q removed from Rover.", slug)
 	return nil
 }
@@ -538,15 +564,22 @@ func releaseScriptOpts(base, remoteTmp, release string, site *Site, conf string,
 	conf = siteConfExtras(conf, site)
 	def := strings.TrimRight(defaultNginxConf(), "\n")
 	funcs := confShellFuncs
+	guard, begin, finish := "", "", ""
 	if o.lite != nil {
 		conf = liteConf(conf, o.lite.slug, base, o.lite.hosts)
 		def = strings.TrimRight(liteConf(defaultNginxConf(), o.lite.slug, base, o.lite.hosts), "\n")
-		funcs = liteShellFuncs(o.lite.slug)
+		funcs = liteShellFuncs(o.lite.slug) + directSwitchFuncs(o.lite.slug)
+		guard = `hp_switch_guard`
+		begin = `hp_switch_begin; trap hp_switch_exit EXIT`
+		finish = `hp_switch_commit`
 	}
 	pre := incPrelude(o.inc)
 	resync := ""
 	if o.resync {
-		resync = fmt.Sprintf(`if [ "$(readlink "$BASE/html" 2>/dev/null)" = "releases/%[1]s" ] && [ -f "$BASE/nginx-releases/%[1]s.conf" ]; then echo "live release: releases/%[1]s (already up to date)"; exit 0; fi
+		resync = fmt.Sprintf(`if [ "$(readlink "$BASE/html" 2>/dev/null)" = "releases/%[1]s" ]; then
+  if [ -f "$BASE/nginx-releases/%[1]s.conf" ]; then echo "live release: releases/%[1]s (already up to date)"; exit 0; fi
+  echo "Live release configuration missing; refusing to delete the live files." >&2; exit 1
+fi
 rm -rf "$REL"`, release)
 	}
 	delim := "HPCONF_" + randHex(8)
@@ -558,6 +591,7 @@ REL="$BASE/releases/%[3]s"
 trap 'rm -f "$TMP"' EXIT
 %[7]s
 mkdir -p "$BASE/releases" "$BASE/nginx" "$BASE/nginx-releases"
+%[12]s
 %[11]s
 mkdir "$REL" || { echo "Another deployment of this site started in the same second; wait a moment and retry." >&2; exit 1; }
 %[9]s
@@ -570,15 +604,17 @@ cat > "$BASE/nginx-releases/_default.conf" <<'%[6]s'
 %[8]s
 %[6]s
 chmod a+r "$BASE/nginx-releases/"*.conf
+%[13]s
 %[10]s
-hp_conf_install "$BASE/nginx-releases/%[3]s.conf" || { rm -rf "$REL" "$BASE/nginx-releases/%[3]s.conf"; echo "Deployment stopped before switching: the live site was not changed. Fix the rule nginx complains about (App Testing shows rule problems)." >&2; exit 1; }
+hp_conf_install "$BASE/nginx-releases/%[3]s.conf" || { rm -rf "$REL" "$BASE/nginx-releases/%[3]s.conf"; echo "Deployment stopped before switching. Review validation and recovery diagnostics." >&2; exit 1; }
 ln -sfn "releases/%[3]s" "$BASE/html.new"
 mv -Tf "$BASE/html.new" "$BASE/html" 2>/dev/null || { rm -f "$BASE/html.new"; rm -f "$BASE/html"; ln -s "releases/%[3]s" "$BASE/html"; }
 hp_reload
+%[14]s
 cd "$BASE/releases"
 ls -1t | grep -v '^initial$' | tail -n +6 | xargs -r rm -rf --
 for f in "$BASE"/nginx-releases/*.conf; do r=$(basename "$f" .conf); [ "$r" = _default ] || [ -d "$BASE/releases/$r" ] || rm -f "$f"; done
-echo "live release: $(readlink "$BASE/html")"`, shellQuote(base), shellQuote(remoteTmp), release, shellQuote(site.AppUUID), strings.TrimRight(conf, "\n"), delim, funcs, def, pre, htpasswdScript(site), resync)
+echo "live release: $(readlink "$BASE/html")"`, shellQuote(base), shellQuote(remoteTmp), release, shellQuote(site.AppUUID), strings.TrimRight(conf, "\n"), delim, funcs, def, pre, htpasswdScript(site), resync, guard, begin, finish)
 }
 
 // useTargetDeployment also selects the engine-aware path for a single
@@ -603,6 +639,7 @@ func provisionDirectSite(j *Job, c *Config, p *ServerProfile, old *Site, name, s
 		*site = *old
 		site.Server = p.ID
 		site.ProjectUUID, site.AppUUID, site.Release = "", "", ""
+		site.LastDeploy = ""
 		site.ConfMount = false
 		site.DomainLive, site.HTTPSActive = false, false
 	}

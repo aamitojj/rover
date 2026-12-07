@@ -35,7 +35,9 @@ async function api(method, path, body, opts) {
   else if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
   const r = await fetch(path, opt);
   let data = {};
-  try { data = await r.json(); } catch (e) {}
+  try { data = await r.json(); } catch (e) {
+    if (r.ok) throw new Error("Rover returned an invalid API response (HTTP " + r.status + ").");
+  }
   if (r.status === 401) throw new Error("Session expired. Close and reopen Rover.");
   if (!r.ok) { const e = new Error(data.error || ("HTTP " + r.status)); e.status = r.status; e.data = data; throw e; }
   return data;
@@ -177,7 +179,7 @@ async function refreshOverview() {
   u.textContent = ov.unread; u.classList.toggle("hidden", !ov.unread);
   const b = $("#banner");
   if (ov.stage === "disconnected") {
-    b.innerHTML = `<span>&#9888;</span><span class="grow">Not connected to your server (${esc(ov.server_ip)}). Deploys and domain changes need the connection.</span><button class="sm primary" id="reconnect">Reconnect</button>`;
+    b.innerHTML = `<span>&#9888;</span><span class="grow">SSH disconnected (${esc(ov.server_ip)}). This does not necessarily mean the server is offline. ${esc(ov.ssh_error || (ov.ssh_paused ? "Manually disconnected." : "Rover will retry with a saved key when available."))}</span><button class="sm primary" id="reconnect">Reconnect</button>`;
     b.classList.remove("hidden");
     $("#reconnect").onclick = (e) => reconnect(e.target);
   } else b.classList.add("hidden");
@@ -236,13 +238,14 @@ async function loadSites() {
   return sites;
 }
 function siteURL(s) {
-  if (s.domain && s.domain_live) return "https://" + s.domain;
+  if (s.domain && s.domain_live) return (s.https_active || s.hosting_engine !== "lite" ? "https://" : "http://") + s.domain;
   if (s.instant_url) return s.instant_url;
   if (s.fqdn) return s.fqdn.split(",")[0];
   return "";
 }
 function statusBadge(s) {
   const st = (s.status || "").toLowerCase();
+  if (s.disabled) return `<span class="badge warn">Disabled</span>`;
   if (!s.last_deploy) return `<span class="badge">Not deployed</span>`;
   if (st.startsWith("running")) return `<span class="badge ok">&#9679; Published</span>`;
   if (st.includes("exited") || st.includes("degraded") || st.includes("missing")) return `<span class="badge bad">${esc(s.status)}</span>`;
@@ -479,11 +482,11 @@ function dropZone(el, opt) {
 }
 
 // ---------- add new project ----------
-route(/^\/new(?:\/(git|netlify))?$/, async (tab) => {
+route(/^\/new(?:\/(git|netlify|server))?$/, async (tab) => {
   await refreshOverview();
   tab = tab || "drop";
   const v = view();
-  const opts = [["drop", "&#128193;", "Deploy manually", "Drag and drop a folder or .zip from this PC"], ["git", "&#128279;", "Import from Git or a link", "GitHub, GitLab, Bitbucket, Codeberg, Azure, any .git or .zip link"], ["netlify", "&#9729;", "Import from Netlify", "Copy a Netlify site with its rules and domain"]];
+  const opts = [["drop", "&#128193;", "Deploy manually", "Drag and drop a folder or .zip from this PC"], ["git", "&#128279;", "Import from Git or a link", "GitHub, GitLab, Bitbucket, Codeberg, Azure, any .git or .zip link"], ["netlify", "&#9729;", "Import from Netlify", "Copy a Netlify site with its rules and domain"], ["server", "&#128421;", "Import from server", "Find existing Rover-managed Nginx sites"]];
   v.innerHTML = `<div class="crumbs"><a href="#/projects">Projects</a> /</div><div class="head"><h1>Add new project</h1></div>
     ${ov.stage !== "ready" ? `<div class="alert warn">${ov.stage === "disconnected" ? "Not connected to your server. You can prepare the project now; publishing needs the connection." : `Your server is not set up yet. <a href="#/setup">Finish setup</a> first.`}</div>` : ""}
     <div class="choices" role="tablist">${opts.map(([k, ic, t, sub]) => `<button role="tab" class="choice" data-t="${k}" aria-selected="${tab === k}"><span class="ic" aria-hidden="true">${ic}</span><b>${t}</b><small>${esc(sub)}</small></button>`).join("")}</div><div id="tabBody" role="tabpanel"></div>`;
@@ -493,8 +496,27 @@ route(/^\/new(?:\/(git|netlify))?$/, async (tab) => {
     body.innerHTML = `<div class="card"><div id="dz"></div><p class="hint" style="margin-top:12px">A plain site needs an <code>index.html</code>. For React, Vue, Vite, Astro, Next (static export) and similar, drop the project folder and Rover offers to build it, or drop the built <code>dist</code>/<code>build</code> folder. A copy is kept in <code>Documents\\Rover\\Projects</code>.</p></div>`;
     dropZone($("#dz"), {});
   } else if (tab === "git") gitImport(body);
+  else if (tab === "server") directImport(body);
   else netlifyImport(body);
 }, "projects");
+
+async function directImport(el) {
+  el.innerHTML = '<div class="card"><h2>Import existing Nginx project</h2><p class="small muted">Scans the selected server for Rover-managed sites only. Import does not change the remote site, copy its files to this PC, or import third-party nginx configurations.</p><div id="diResult">Scanning…</div></div>';
+  const result = $("#diResult", el);
+  try {
+    const r = await api("GET", "/api/direct/sites");
+    if (!result.isConnected) return;
+    result.innerHTML = r.sites.length ? r.sites.map(s => `<div class="row" style="margin:8px 0"><div class="grow"><b>${esc(s.slug)}</b><div class="small muted">Release: ${esc(s.release)} · ${s.disabled ? "Disabled" : "Serving"}</div></div><button data-import="${esc(s.slug)}">Import</button></div>`).join("") : "<p>No unregistered Rover-managed sites found.</p>";
+    $$("button[data-import]", result).forEach(b => b.onclick = () => busy(b, async () => {
+      if (!await confirmBox("Import this project?", "The existing website remains unchanged. Upload or back up its files separately before replacing it.", "Import")) return;
+      const d = await api("POST", "/api/direct/import", {slug: b.dataset.import, server: r.server});
+      toast("Project imported", "success");
+      go("#/project/" + encodeURIComponent(d.slug));
+    }));
+  } catch (e) {
+    if (result.isConnected) result.textContent = e.message;
+  }
+}
 
 function gitImport(el) {
   el.innerHTML = `<div class="card"><h2>Import from Git or a link</h2>
@@ -1141,17 +1163,29 @@ function projectSettings(s, b) {
       <div class="field"><label for="sName">Name</label><div class="row"><input id="sName" value="${esc(s.name)}" style="flex:1"><button id="sRen">Rename</button></div></div>
       <label class="switch"><input type="checkbox" id="sWatch" ${s.watch ? "checked" : ""}> Watch a folder on this PC and redeploy when it changes</label>
       <div class="row" style="margin-left:52px"><input id="sWPath" value="${esc(s.watch_path || s.last_source || "")}" placeholder="C:\\Sites\\${esc(s.slug)}\\dist" style="flex:1"></div>
-      <div class="row" style="margin-top:12px"><button id="sRestart">Restart the site</button><a class="btn ghost" href="#/testing">Test a version first</a><a class="btn ghost" href="#/settings/storage">Storage settings</a></div>
+      <div class="row" style="margin-top:12px"><button id="sRestart">Restart the site</button>${s.hosting_engine === "lite" ? `<button id="sServing">${s.disabled ? "Enable website" : "Disable website"}</button>${s.domain && !s.disabled ? `<button id="sSSL">Set up / renew HTTPS</button>` : ""}<span class="small muted">${s.disabled ? "Website disabled" : "Nginx Direct"}</span>` : ""}<a class="btn ghost" href="#/testing">Test a version first</a><a class="btn ghost" href="#/settings/storage">Storage settings</a></div>
       <div class="kv small muted" style="margin-top:12px"><div>Project id</div><div><code>${esc(s.slug)}</code></div><div>Folder</div><div><code>${esc(s.folder || "")}</code></div><div>Created</div><div>${esc(ago(s.created_at))}</div><div>Coolify app</div><div><code>${esc(s.app_uuid || "")}</code></div></div>
     </div>
     <div class="card danger-zone"><h2>Danger zone</h2><label class="check"><input type="checkbox" id="sKeep"> Keep the files on the server</label><p class="small muted">The project folder on this PC (with all saved deploys) is never deleted by Rover.</p><div class="row"><button id="sDel" class="danger">Delete project</button></div><div id="sJob"></div></div>`;
   projectOrganise(s, $("#sOrg"));
   $("#sRen").onclick = (e) => busy(e.target, async () => { await api("POST", `/api/sites/${s.slug}/rename`, { name: $("#sName").value }); toast("Renamed", "success"); rerender(); });
   $("#sWatch").onchange = (e) => api("POST", `/api/sites/${s.slug}/watch`, { enabled: e.target.checked, path: $("#sWPath").value.trim() }).then(() => toast(e.target.checked ? "Watching the folder: changes deploy automatically" : "Stopped watching", "success")).catch(x => { e.target.checked = !e.target.checked; err(x); });
-  $("#sRestart").onclick = (e) => busy(e.target, async () => { if (!await confirmBox("Restart the site?", "The small web server that shows this site on your server is restarted. The site is offline for a few seconds.", "Restart")) return; await api("POST", `/api/sites/${s.slug}/restart`); toast("Restart queued", "success"); });
+  $("#sRestart").onclick = (e) => busy(e.target, async () => { if (!await confirmBox("Restart the site?", "The small web server that shows this site on your server is restarted. The site is offline for a few seconds.", "Restart")) return; await api("POST", `/api/sites/${s.slug}/restart`); toast("Restart request accepted", "success"); });
+  if ($("#sServing")) $("#sServing").onclick = (e) => busy(e.target, async () => {
+    if (!await confirmBox(s.disabled ? "Enable website?" : "Disable website?", "This changes only the selected project; its saved website files remain.", s.disabled ? "Enable" : "Disable")) return;
+    const r = await api("POST", `/api/sites/${s.slug}/serving`, {enabled: !!s.disabled});
+    const j = await jobPanel(r.job, $("#sJob"), {title: "Changing website availability", doneTitle: "Serving state updated"});
+    if (!j.error) rerender();
+  });
+  if ($("#sSSL")) $("#sSSL").onclick = (e) => busy(e.target, async () => {
+    if (!await confirmBox("Configure HTTPS?", "The domain must point to this server. Rover may install Certbot and request a certificate.", "Configure HTTPS")) return;
+    const r = await api("POST", `/api/sites/${s.slug}/ssl/certbot`);
+    const j = await jobPanel(r.job, $("#sJob"), {title: "Setting up HTTPS", doneTitle: "HTTPS verified"});
+    if (!j.error) rerender();
+  });
   $("#sDel").onclick = async (e) => {
     const keep = $("#sKeep").checked;
-    if (!await typedConfirm("Delete " + s.name + "?", `<p>This removes the project from your server${keep ? " (the files stay in /data/hostpanel/sites/" + esc(s.slug) + ")" : " including all its files and server releases"}. ${s.dns_mode === "cloudflare" ? "Its Cloudflare DNS records are removed too." : ""} The copies on this PC stay. This cannot be undone.</p>`, s.slug, "Delete project")) return;
+    if (!await typedConfirm("Delete " + s.name + "?", `<p>This removes the project from your server${keep ? " (the files stay in /data/hostpanel/sites/" + esc(s.slug) + ")" : " including all its files and server releases"}. ${s.dns_mode === "cloudflare" ? "Review its Cloudflare DNS records separately." : ""} The copies on this PC stay. This cannot be undone.</p>`, s.slug, "Delete project")) return;
     busy(e.target, async () => {
       const r = await api("DELETE", `/api/sites/${s.slug}` + (keep ? "?keep_files=1" : ""));
       const j = await jobPanel(r.job, $("#sJob"), { title: "Deleting", doneTitle: "Deleted" });
@@ -1826,13 +1860,18 @@ async function setGit(el) {
 function setUpdates(el) {
   el.innerHTML = `<div class="card"><h2>Rover</h2><p>You have version <b>${esc(ov.version)}</b>. <span id="uRes"></span></p>
       <div class="row"><button id="uCheck">Check for updates</button><button id="uApply" class="primary hidden">Update now</button></div>
-      <details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Update source</summary><div class="row" style="margin-top:8px"><input id="uMan" value="${esc(state.manifest_url || "")}" style="flex:1" aria-label="Update manifest URL"><button id="uSave" class="sm">Save</button></div><p class="hint">An https link to a JSON manifest (GitHub Releases works). Updates are verified with SHA-256 before installing.</p></details><div id="uJob"></div></div>
+      <details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Update source</summary><div class="row" style="margin-top:8px"><input id="uMan" value="${esc(state.update_repo || "")}" style="flex:1" aria-label="GitHub update repository"><button id="uSave" class="sm">Save</button></div><p class="hint">The GitHub repository in owner/name format. Updates are verified with SHA-256 before installing.</p></details><div id="uJob"></div></div>
     <div class="card"><h2>Hosting engine (Coolify)</h2><p>Installed: <b id="kVer">&ndash;</b> &middot; Latest: <b id="kLat">&ndash;</b></p><div class="row"><button id="kCheck">Check</button><button id="kUp" class="primary">Update Coolify</button></div><p class="hint">Websites keep running during the update; only the dashboard is unavailable for about a minute.</p><div id="kJob"></div></div>`;
-  $("#uSave").onclick = (e) => busy(e.target, async () => { await api("POST", "/api/settings", { manifest_url: $("#uMan").value }); toast("Saved", "success"); });
+  $("#uSave").onclick = (e) => busy(e.target, async () => { await api("POST", "/api/update/settings", { repo: $("#uMan").value }); toast("Saved", "success"); });
   $("#uCheck").onclick = (e) => busy(e.target, async () => {
     const r = await api("GET", "/api/update/check");
-    $("#uRes").innerHTML = r.newer ? `<span class="badge info">Version ${esc(r.manifest.version)} is available</span> ${esc(r.manifest.notes || "")}` : `<span class="badge ok">You're up to date</span>`;
-    $("#uApply").classList.toggle("hidden", !r.newer);
+    if (r.error || r.offline || r.no_releases) {
+      $("#uRes").textContent = r.error || "No release information available.";
+      $("#uApply").classList.add("hidden");
+      return;
+    }
+    $("#uRes").innerHTML = r.newer ? `<span class="badge info">Version ${esc(r.latest)} is available</span> ${esc(r.notes || "")}` : `<span class="badge ok">You're up to date</span>`;
+    $("#uApply").classList.toggle("hidden", !r.newer || !r.kind);
   });
   $("#uApply").onclick = async (e) => {
     if (!await confirmBox("Update Rover now?", "Rover downloads the new version, verifies it, and restarts.", "Update")) return;

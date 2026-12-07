@@ -850,7 +850,7 @@ func updateRoutes(mux *http.ServeMux) {
 				return
 			}
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if c.Update == nil {
 				c.Update = &UpdateSettings{}
 			}
@@ -875,7 +875,10 @@ func updateRoutes(mux *http.ServeMux) {
 				c.Update.LastCheck = ""
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		c := snapshotConfig()
 		writeJSON(w, 200, map[string]any{"ok": true, "settings": updateSettings(&c)})
 	})
@@ -887,13 +890,16 @@ func updateRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if c.Update == nil {
 				c.Update = &UpdateSettings{}
 			}
 			c.Update.Skip = strings.TrimSpace(req.Version)
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		updState.Lock()
 		if updState.info != nil && req.Version != "" {
 			updState.info.Skipped = compareVersions(req.Version, updState.info.Latest) == 0
@@ -910,13 +916,16 @@ func updateRoutes(mux *http.ServeMux) {
 			req.Hours = 24
 		}
 		until := time.Now().Add(time.Duration(req.Hours) * time.Hour).UTC().Format(time.RFC3339)
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if c.Update == nil {
 				c.Update = &UpdateSettings{}
 			}
 			c.Update.RemindAfter = until
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		updState.Lock()
 		if updState.info != nil {
 			updState.info.Snoozed = updState.info.Newer

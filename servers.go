@@ -159,6 +159,11 @@ func onActive(c *Config, s *Site) bool {
 // activateServer makes profile id the active server and tries to connect
 // with Rover's own key (no password). It never deletes anything.
 func activateServer(id string) error {
+	sshConnectMu.Lock()
+	defer sshConnectMu.Unlock()
+	if c := snapshotConfig(); c.ActiveServer == id && sshS.connected() {
+		return nil
+	}
 	err := withConfig(func(c *Config) error {
 		p := findServer(c, id)
 		if p == nil {
@@ -186,8 +191,37 @@ func activateServer(id string) error {
 
 // tryConnectManaged connects to the active server with Rover's own key.
 func tryConnectManaged() error {
+	if sshS.connected() {
+		return nil
+	}
+	c := snapshotConfig()
+	if c.HostKey != "" {
+		return reconnectSavedSSH(c)
+	}
 	_, _, err := connectSSH("", "")
 	return err
+}
+
+// Re-entering a saved endpoint must not erase its pinned key or hosting token.
+func selectSavedSSHProfile(c *Config, ip string, port int, user, keyPath string) {
+	if c.ServerIP != ip || c.SSHPort != port {
+		if old := findServer(c, c.ActiveServer); old != nil {
+			old.captureFrom(c)
+		}
+		for _, p := range c.Servers {
+			if p.ServerIP == ip && (p.SSHPort == port || p.SSHPort == 0 && port == 22) {
+				p.applyTo(c)
+				c.ActiveServer = p.ID
+				c.SSHUser = user
+				if keyPath != "" {
+					c.SSHKeyPath = keyPath
+				}
+				return
+			}
+		}
+		c.HostKey = ""
+	}
+	c.ServerIP, c.SSHPort, c.SSHUser, c.SSHKeyPath = ip, port, user, keyPath
 }
 
 // gatedSitePath matches requests that need the project's own server.
@@ -357,27 +391,34 @@ func moveSiteJob(j *Job, slug, target string) error {
 	if s == nil {
 		return errors.New("project not found")
 	}
+	if s.Disabled || multiServer(s) {
+		return errors.New("enable the project and remove extra replicas before moving it")
+	}
 	j.Step(1)
 	if err := provisionSite(j, s.Name, slug, true); err != nil {
 		return err
 	}
-	_ = withConfig(func(c *Config) error {
-		if x := findSite(c, slug); x != nil {
-			x.Server = target
-			x.Release, x.LastDeploy = "", ""
-			if x.Domain != "" {
-				x.DomainLive, x.HTTPSActive = false, false
-			}
+	if err := withConfig(func(c *Config) error {
+		x := findSite(c, slug)
+		if x == nil {
+			return errors.New("project removed during migration")
+		}
+		x.Server = target
+		x.Release, x.LastDeploy = "", ""
+		if x.Domain != "" {
+			x.DomainLive, x.HTTPSActive = false, false
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
 	j.Step(2)
 	c = snapshotConfig()
 	s = findSite(&c, slug)
 	if d := lastDeployOf(&c, s); d != nil {
 		j.Logf("Publishing deploy %s from this PC...", d.ID)
 		if err := republishDeploy(j, s, d); err != nil {
-			j.Logf("Could not publish it automatically (%v). Open the Deploys tab and click Publish.", err)
+			return fmt.Errorf("project created on target, but automatic publishing failed; use the Deploys tab to retry: %w", err)
 		}
 	} else {
 		j.Logf("No saved deploy yet; drop your files on the project to publish them.")

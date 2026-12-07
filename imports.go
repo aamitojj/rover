@@ -245,7 +245,7 @@ func commitPollTick(ctx context.Context, now time.Time) []string {
 	var started []string
 	for _, s := range c.Sites {
 		g := s.Git
-		if g == nil || !g.AutoDeploy || g.Kind == "archive" || g.Kind == "git" || !onActive(&c, s) {
+		if s.Disabled || g == nil || !g.AutoDeploy || g.Kind == "archive" || g.Kind == "git" || !onActive(&c, s) {
 			continue
 		}
 		iv := g.IntervalMin
@@ -796,7 +796,10 @@ func registerImportRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("DELETE /api/git/accounts", func(w http.ResponseWriter, r *http.Request) {
 		key := r.URL.Query().Get("key")
-		_ = withConfig(func(c *Config) error { delete(c.GitAccounts, key); return nil })
+		if err := withConfig(func(c *Config) error { delete(c.GitAccounts, key); return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("GET /api/git/repos", func(w http.ResponseWriter, r *http.Request) {
