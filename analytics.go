@@ -256,19 +256,34 @@ func handleBeacon(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
+	collectBeacon(w, r, site, c.Analytics, clientIP(r), false)
+}
+
+func collectBeacon(w http.ResponseWriter, r *http.Request, site string, settings *AnalyticsSettings, ip string, direct bool) {
+	w.Header().Set("Cache-Control", "no-store")
+	if settings != nil && !settings.Enabled {
+		w.WriteHeader(204)
+		return
+	}
 	ua := r.UserAgent()
 	day := time.Now().UTC().Format("2006-01-02")
-	ip := clientIP(r)
 	dev, br := classifyDevice(ua)
 	eng, _ := strconv.Atoi(r.URL.Query().Get("g"))
+	if eng < 0 || eng > 600000 {
+		eng = 0
+	}
 	ev := analyticsEvent{
 		Day: day, Site: site, Path: firstNonEmpty(r.URL.Query().Get("p"), "/"),
 		Referrer: stripRef(r.URL.Query().Get("r")),
 		Device:   dev, Browser: br, Unique: uniqueHash(day, ip, ua),
 		EngageMs: eng, Bot: isBot(ua), Status: 200,
 	}
-	ev.Country, ev.Region, ev.City = geoFromRequest(r)
-	if c.Analytics != nil && c.Analytics.BotFilter && ev.Bot {
+	if direct {
+		ev.Country, ev.Region, ev.City = lookupGeo(ip)
+	} else {
+		ev.Country, ev.Region, ev.City = geoFromRequest(r)
+	}
+	if (settings == nil || settings.BotFilter) && ev.Bot {
 		w.WriteHeader(204)
 		return
 	}

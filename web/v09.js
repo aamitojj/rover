@@ -172,7 +172,35 @@ route(/^\/analytics(?:\/([a-z0-9-]+)(?:\/(7|28|90))?)?$/, async (slug, range) =>
         add("p", "Use this example only on your own site. It accepts text contact fields, not credentials or uploads.");
         add("pre", '<form method="post" action="/__rover/contact"><label>Name <input name="name"></label><label>Email <input type="email" name="email" required></label><label>Message <textarea name="message" required></textarea></label><input name="website" hidden tabindex="-1" autocomplete="off"><label><input type="checkbox" name="consent" value="yes" required> I agree to the privacy notice.</label><button>Send</button></form>');
       }
-      for (const msg of data.messages) add("pre", [msg.time, msg.name, msg.email, msg.subject, msg.message].join("\n"));
+      const search = add("input", "");
+      search.placeholder = "Search contact messages";
+      search.setAttribute("aria-label", "Search contact messages");
+      const list = add("div", "");
+      const draw = () => {
+        list.replaceChildren();
+        const q = search.value.toLowerCase().trim();
+        for (const msg of data.messages) {
+          const text = [msg.time, msg.name, msg.email, msg.subject, msg.message].join("\n");
+          if (q && !text.toLowerCase().includes(q)) continue;
+          const pre = document.createElement("pre"); pre.textContent = text; list.append(pre);
+          const del = document.createElement("button"); del.textContent = "Delete this message"; list.append(del);
+          del.onclick = () => busy(del, async () => {
+            if (!window.confirm("Permanently delete this contact message?")) return;
+            await api("DELETE", endpoint + "/" + encodeURIComponent(msg.id));
+            await refresh();
+          });
+        }
+      };
+      search.oninput = draw;
+      draw();
+      if (data.messages.length) {
+        const exportBtn = add("button", "Export messages as JSON");
+        exportBtn.onclick = () => {
+          if (!window.confirm("Export personal contact data to this PC? Keep the file private and delete it when no longer needed.")) return;
+          const url = URL.createObjectURL(new Blob([JSON.stringify(data.messages, null, 2)], {type:"application/json"}));
+          const a = document.createElement("a"); a.href=url; a.download="rover-contact-messages.json"; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+        };
+      }
       if (data.messages.length) {
         const del = add("button", "Delete all inbox messages");
         del.onclick = () => busy(del, async () => {
