@@ -50,7 +50,17 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends nginx
           fi
-          go test -tags realnginx -run '^TestRealNginxLite$' -v .
+          go test -tags realnginx -run '^TestRealNginx(Lite|HTTP)$' -v .
+      - name: Workspace performance baseline
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          go test -run '^$' -bench '^BenchmarkWorkspaceSnapshot$' -benchtime=3x -benchmem . | tee performance-baseline.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('performance-baseline.txt') != '' }}
+        with:
+          name: performance-baseline
+          path: performance-baseline.txt
       - name: JavaScript syntax (all application scripts)
         if: ${{ !cancelled() }}
         shell: bash
@@ -100,7 +110,7 @@ jobs:
           echo "WINVER=${v%%-*}.0" >> "$GITHUB_ENV"
       - name: Windows native security and hosting regression tests
         shell: bash
-        run: go test -v -run '^(TestUnsafeUploadPaths|TestIncompleteWorkspaceCannotPublish|TestTargetSpecificConnectionGate|TestLoopbackAPISecurity|TestSecretRoundTripAndCorruption|TestContactHTTPPersistence|TestLocalStaticServerRules|TestUpdateSignature|TestUpdateInstallVerifiesChecksum|TestJobLogCursorAfterTruncation)$' .
+        run: go test -v -run '^(TestUnsafeUploadPaths|TestIncompleteWorkspaceCannotPublish|TestTargetSpecificConnectionGate|TestLoopbackAPISecurity|TestSecretRoundTripAndCorruption|TestContactHTTPPersistence|TestLocalStaticServerRules|TestUpdateSignature|TestUpdateInstallVerifiesChecksum|TestJobLogCursorAfterTruncation|TestConfigMutationRollback|TestAnalyticsConcurrentSalt|TestLocalBeaconProjectIsolation|TestJobLogByteLimit|TestReadyPlanPersistence)$' .
       - name: Windows resources (icon, manifest)
         shell: bash
         run: go run github.com/tc-hib/go-winres@latest make --in winres/winres.json --product-version "$WINVER" --file-version "$WINVER" --arch amd64
