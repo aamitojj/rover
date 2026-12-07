@@ -14,6 +14,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log"
+	"sort"
 	"fmt"
 	"io"
 	"net"
@@ -154,6 +156,8 @@ func recordEvent(ev analyticsEvent) error {
 	if ev.Site == "" || ev.Day == "" {
 		return fmt.Errorf("incomplete event")
 	}
+	ev.Path = analyticsPath(ev.Path)
+	ev.Referrer = stripRef(ev.Referrer)
 	dir := analyticsDir(ev.Site)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -190,7 +194,7 @@ func pruneAnalytics(site string, keepDays int) {
 
 // roverBeaconJS is the first-party script served at /__rover/r.js (this PC)
 // and installed on nginx sites that enable Rover Analytics.
-const roverBeaconJS = `(function(){var d=document,l=location,p=l.pathname+l.search,r=d.referrer||"",s=(screen.width||0)+"x"+(screen.height||0),e=0;try{var t=performance&&performance.timing;if(t&&t.navigationStart)e=Math.max(0,(t.domContentLoadedEventEnd||Date.now())-t.navigationStart);}catch(x){}var u="/__rover/e?p="+encodeURIComponent(p)+"&r="+encodeURIComponent(r)+"&s="+encodeURIComponent(s)+"&g="+e;try{if(navigator.sendBeacon){navigator.sendBeacon(u);return;}}catch(x){}var i=new Image();i.referrerPolicy="no-referrer";i.src=u;})();`
+const roverBeaconJS = `(function(){var d=document,l=location,p=l.pathname,r=d.referrer||"",s=(screen.width||0)+"x"+(screen.height||0),e=0;try{var t=performance&&performance.timing;if(t&&t.navigationStart)e=Math.max(0,(t.domContentLoadedEventEnd||Date.now())-t.navigationStart);}catch(x){}var u="/__rover/e?p="+encodeURIComponent(p)+"&r="+encodeURIComponent(r)+"&s="+encodeURIComponent(s)+"&g="+e;try{if(navigator.sendBeacon){navigator.sendBeacon(u);return;}}catch(x){}var i=new Image();i.referrerPolicy="no-referrer";i.src=u;})();`
 
 func registerAnalyticsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /__rover/r.js", func(w http.ResponseWriter, r *http.Request) {
@@ -204,6 +208,7 @@ func registerAnalyticsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/analytics/{slug}/google", apiAnalyticsGoogle)
 	mux.HandleFunc("POST /api/analytics/{slug}/ingest-log", apiIngestLog)
 	registerAnalyticsSettingsRoutes(mux)
+	registerFormInventoryRoutes(mux)
 }
 
 func handleBeacon(w http.ResponseWriter, r *http.Request) {
@@ -249,9 +254,22 @@ func handleBeacon(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
-	_ = recordEvent(ev)
+	if err := recordEvent(ev); err != nil {
+		log.Printf("Rover analytics could not save event: %v", err)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(204)
+}
+
+// Strip query and fragment before storing or displaying any page paths.
+func analyticsPath(p string) string {
+	p = stripRef(p)
+	if p == "" {
+		return "/"
+	}
+	return p
 }
 
 func stripRef(ref string) string {
@@ -317,8 +335,11 @@ func analyticsSummary(site string, days int, dropBots bool) analyticsSummaryView
 	countries, regions, cities, devices, browsers, refs, pages, dayc := map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
 	var engSum, engN int
 	for _, e := range ents {
+		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
 		day := strings.TrimSuffix(e.Name(), ".jsonl")
-		if day < cut {
+		if _, err := time.Parse("2006-01-02", day); err != nil || day < cut || day > time.Now().UTC().Format("2006-01-02") {
 			continue
 		}
 		f, err := os.Open(filepath.Join(analyticsDir(site), e.Name()))
@@ -329,7 +350,7 @@ func analyticsSummary(site string, days int, dropBots bool) analyticsSummaryView
 		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 		for sc.Scan() {
 			var ev analyticsEvent
-			if json.Unmarshal(sc.Bytes(), &ev) != nil {
+			if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Site != site || ev.Day != day {
 				continue
 			}
 			if ev.Bot {
@@ -362,9 +383,9 @@ func analyticsSummary(site string, days int, dropBots bool) analyticsSummaryView
 			bump(devices, ev.Device)
 			bump(browsers, ev.Browser)
 			if ev.Referrer != "" {
-				bump(refs, ev.Referrer)
+				bump(refs, stripRef(ev.Referrer))
 			}
-			bump(pages, ev.Path)
+			bump(pages, analyticsPath(ev.Path))
 			bump(dayc, ev.Day)
 			if ev.EngageMs > 0 {
 				engSum += ev.EngageMs
@@ -386,13 +407,12 @@ func analyticsSummary(site string, days int, dropBots bool) analyticsSummaryView
 		for k, v := range m {
 			xs = append(xs, kv{k, v})
 		}
-		for i := 0; i < len(xs); i++ {
-			for j := i + 1; j < len(xs); j++ {
-				if xs[j].v > xs[i].v {
-					xs[i], xs[j] = xs[j], xs[i]
-				}
+		sort.Slice(xs, func(i, j int) bool {
+			if xs[i].v == xs[j].v {
+				return xs[i].k < xs[j].k
 			}
-		}
+			return xs[i].v > xs[j].v
+		})
 		if len(xs) > n {
 			xs = xs[:n]
 		}
@@ -479,5 +499,5 @@ func ingestAccessLog(site, text string, dropBots bool) (int, error) {
 		}
 		n++
 	}
-	return n, nil
+	return n, sc.Err()
 }
