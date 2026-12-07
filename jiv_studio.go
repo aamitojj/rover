@@ -109,6 +109,7 @@ func studioDecodeEdit(answer string) (string, error) {
 }
 
 func registerStudioRoutes(mux *http.ServeMux) {
+	registerStudioBatchRoutes(mux)
 	mux.HandleFunc("POST /api/jiv/studio/{slug}/export", apiStudioExport)
 	mux.HandleFunc("GET /api/jiv/studio/{slug}/scan", func(w http.ResponseWriter, r *http.Request) {
 		ws, err := studioWorkspace(r.PathValue("slug"))

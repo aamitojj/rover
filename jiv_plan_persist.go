@@ -97,7 +97,7 @@ func recoverStoredPlan(dir, id string) (*Plan, error) {
 		if tool == nil {
 			return nil, fmt.Errorf("unsupported saved plan tool %q", st.Tool)
 		}
-		st.Risky, st.Read = tool.Risky, tool.Read
+		st.Risky, st.Read = st.Risky || tool.Risky || !tool.Read, tool.Read
 		st.Token = ""
 		if st.Fix != nil {
 			st.Fix.Card = nil // action cards are process-local

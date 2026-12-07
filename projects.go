@@ -340,15 +340,23 @@ func archiveDeploy(j *Job, slug string, ws *Workspace) *DeployRecord {
 	ix, err := readIndex(dir)
 	if err != nil {
 		j.Logf("WARNING: %v", err)
+		if ws.draft {
+			_ = os.Remove(zp)
+			return nil
+		}
 		ix = &deployIndex{}
 	}
 	ix.Project, ix.Name = slug, site.Name
 	ix.Deploys = append([]*DeployRecord{rec}, ix.Deploys...)
 	if err := writeIndex(dir, ix); err != nil {
 		j.Logf("WARNING: could not update the deploy history: %v", err)
+		if ws.draft {
+			_ = os.Remove(zp)
+			return nil
+		}
 	}
 	j.Logf("Saved a copy of this deploy on this PC: %s", zp)
-	if fw := ws.Project.Framework; fw != "" {
+	if fw := ws.Project.Framework; fw != "" && !ws.draft {
 		_ = withConfig(func(c *Config) error {
 			if st := findSite(c, slug); st != nil {
 				st.Framework = fw
