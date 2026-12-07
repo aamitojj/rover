@@ -432,10 +432,10 @@ func autoConnectCoolify(ctx context.Context, j *Job, createAdmin bool) error {
 					c.ServerUUID = srv[0].UUID
 				}
 				return nil
-			})
-; err != nil {
+			}); err != nil {
 				return err
-			}		}
+			}
+		}
 		j.Logf("Connected to Coolify %s.", v)
 		return nil
 	})

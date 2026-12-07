@@ -195,10 +195,10 @@ func activateBrainFiles(j *Job, model string) error {
 		}
 		c.Jiv.Model, c.Jiv.ModelPath, c.Jiv.Runtime, c.Jiv.BrainOff, c.Jiv.GPU = model, "", "", false, gpu
 		return nil
-	})
-; err != nil {
+	}); err != nil {
 		return fmt.Errorf("pack unpacked but could not save brain settings: %w", err)
-	}	m, _ := brainModelByID(model)
+	}
+	m, _ := brainModelByID(model)
 	where := "the processor"
 	if gpu {
 		where = "the graphics card (" + adv.Card + ")"

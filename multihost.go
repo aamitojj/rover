@@ -726,10 +726,10 @@ func addServerJob(j *Job, slug, serverID, mode string) error {
 		}
 		x.Replicas[serverID] = &Replica{Status: "setting-up", Updated: time.Now().Format(time.RFC3339)}
 		return nil
-	})
-; err != nil {
+	}); err != nil {
 		return err
-	}	fail := func(err error) error {
+	}
+	fail := func(err error) error {
 		recordReplicas(slug, []targetResult{{serverID, err}}, "", false)
 		return err
 	}

@@ -347,10 +347,10 @@ func homeSetupJob(j *Job, o HomeSetupOptions) error {
 			}
 		}
 		return nil
-	})
-; err != nil {
+	}); err != nil {
 		return err
-	}	if engine == "coolify" {
+	}
+	if engine == "coolify" {
 		if err := setupServerJob(j, o.SetupOptions); err != nil {
 			return err
 		}

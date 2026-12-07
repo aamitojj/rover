@@ -895,10 +895,10 @@ func apiOllamaPull(w http.ResponseWriter, r *http.Request) {
 				c.AIDefault = "local:ollama|" + req.Model
 			}
 			return nil
-		})
-; err != nil {
+		}); err != nil {
 			return fmt.Errorf("model downloaded but could not save its selection: %w", err)
-		}		detectLocalAI(context.Background(), true)
+		}
+		detectLocalAI(context.Background(), true)
 		return nil
 	})
 	writeJSON(w, 200, map[string]any{"job": j.ID})

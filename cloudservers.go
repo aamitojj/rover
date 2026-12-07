@@ -299,10 +299,10 @@ func createCloudServerJob(j *Job, kind, token, plan, region string, o SetupOptio
 		c.Provider, c.ProviderServerID = kind, id
 		c.CoolifyURL, c.CoolifyToken, c.ServerUUID = "", "", ""
 		return nil
-	})
-; err != nil {
+	}); err != nil {
 		return fmt.Errorf("server already created at %s (provider ID %s), but local settings could not be saved; reconcile before retrying: %w", ip, id, err)
-	}	sshS.close()
+	}
+	sshS.close()
 	j.Logf("Connecting with Rover's own SSH key (no password)...")
 	for i := 0; i < 36; i++ { // cloud-init may need a moment to install the key
 		if _, _, err = connectSSH("", ""); err == nil {

@@ -380,10 +380,10 @@ func execStep(ctx context.Context, p *Plan, st *PlanStep) (string, error) {
 						x.HTTPSActive = true
 					}
 					return nil
-				})
-; err != nil {
+				}); err != nil {
 					return "", fmt.Errorf("certificate verified but could not save its state: %w", err)
-				}				return "https://" + s.Domain + " is live with a padlock.", nil
+				}
+				return "https://" + s.Domain + " is live with a padlock.", nil
 			}
 			if time.Now().After(deadline) {
 				return "", fmt.Errorf("HTTPS is not working yet (%s). Certificates can take a few minutes; press Retry", msg)

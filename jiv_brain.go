@@ -442,10 +442,10 @@ func installBrainJob(j *Job, id string, gpu bool) error {
 		}
 		c.Jiv.Model, c.Jiv.ModelPath, c.Jiv.Runtime, c.Jiv.BrainOff, c.Jiv.GPU = m.ID, "", "", false, gpu
 		return nil
-	})
-; err != nil {
+	}); err != nil {
 		return fmt.Errorf("model downloaded but could not save brain settings: %w", err)
-	}	j.Step(2)
+	}
+	j.Step(2)
 	sctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	if _, _, err := brainSidecar.Ensure(sctx); err != nil {
