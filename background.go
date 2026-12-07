@@ -102,6 +102,7 @@ func backgroundTick(ctx context.Context, now time.Time) {
 	if !backgroundOn(&c) {
 		return
 	}
+	scheduledDeployTick(now)
 	commitPollTick(ctx, now)
 	domainTick(now)
 	httpsTick()

@@ -539,6 +539,7 @@ type fileItem struct {
 }
 
 func registerProjectRoutes(mux *http.ServeMux) {
+	registerScheduledDeployRoutes(mux)
 	mux.HandleFunc("GET /api/projects/{slug}/files", func(w http.ResponseWriter, r *http.Request) {
 		dir, _, err := projectDir(r.PathValue("slug"))
 		if err != nil {
