@@ -248,12 +248,14 @@ func httpsTick() {
 			continue
 		}
 		slug := s.Slug
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if x := findSite(c, slug); x != nil {
 				x.HTTPSActive = true
 			}
 			return nil
-		})
+		}); err != nil {
+			continue
+		}
 		notify("success", slug, fmt.Sprintf("https://%s is live with a valid certificate.", s.Domain))
 		if s.DNSMode == "cloudflare" && s.CFProxy && c.CloudflareToken != "" && s.CFZoneID != "" {
 			cf := newCF(secret(c.CloudflareToken))
@@ -589,13 +591,16 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 			writeJSON(w, 409, map[string]any{"error": "existing DNS records would be replaced", "conflicts": conflicts})
 			return
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if s := findSite(c, slug); s != nil {
 				s.Domain, s.IncludeWWW, s.DomainLive, s.HTTPSActive = d, req.WWW, false, false
 				s.DNSMode, s.CFZoneID, s.CFRecordIDs, s.CFProxy = "cloudflare", zone, ids, req.Proxy
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, fmt.Errorf("remote DNS changes may already be applied; could not save Rover settings: %w", err))
+			return
+		}
 		bg.mu.Lock()
 		delete(bg.lastDomain, slug)
 		bg.mu.Unlock()

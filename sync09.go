@@ -131,7 +131,7 @@ func apiSyncNow(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	err := pushSync(ctx, &c, b)
-	_ = withConfig(func(cfg *Config) error {
+	if saveErr := withConfig(func(cfg *Config) error {
 		if cfg.CloudSync == nil {
 			return nil
 		}
@@ -142,7 +142,10 @@ func apiSyncNow(w http.ResponseWriter, r *http.Request) {
 			cfg.CloudSync.LastSync = time.Now().UTC().Format(time.RFC3339)
 		}
 		return nil
-	})
+	}); saveErr != nil {
+		writeErr(w, fmt.Errorf("sync attempted but its local status could not be saved: %w", saveErr))
+		return
+	}
 	if err != nil {
 		writeErr(w, err)
 		return

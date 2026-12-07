@@ -342,13 +342,16 @@ func apiTestIntegration(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	info, err := testIntegration(ctx, a.Provider, cr)
-	_ = withConfig(func(c *Config) error {
+	if saveErr := withConfig(func(c *Config) error {
 		if x := findIntegration(c, id); x != nil {
 			applyTestInfo(x, info, err)
 			a = x
 		}
 		return nil
-	})
+	}); saveErr != nil {
+		writeErr(w, saveErr)
+		return
+	}
 	if err != nil {
 		writeJSON(w, 200, viewFromIntegration(a, "integration", false)) // status=failed, no secret
 		return
