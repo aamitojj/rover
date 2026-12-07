@@ -3,7 +3,7 @@ route(/^\/jiv-workbench$/, async () => {
   const v = view();
   v.innerHTML = '<div class="head"><h1>Jiv Workbench</h1><a class="btn sm" href="#/command-center">Command Centre</a></div>' +
     '<div class="card"><h2>Project batch editing</h2><p>Generate changes locally for up to eight selected or new files, review all replacements, then export an isolated ZIP or save an unpublished deployment draft. No deployment or shell execution.</p><label>Project<select id="wbProject"></select></label><button id="wbLoad">List eligible files</button><label>Existing files (Ctrl-click to select several)<select id="wbFiles" multiple size="6"></select></label><label>New file paths, one per line (optional)<textarea id="wbNew" rows="3"></textarea></label><label>Instructions<textarea id="wbInstruction" rows="5" maxlength="4000"></textarea></label><div class="row"><button id="wbPropose" class="primary">Generate batch</button><button id="wbSEO">SEO audit</button><button id="wbGoogle">Google Analytics insights</button></div><p id="wbStatus" role="status"></p><div id="wbResult"></div></div>' +
-    '<div class="card"><h2>Public reference research</h2><p>Search Wikipedia introductions as starting references. Your query is sent to Wikipedia; do not include private information. Local AI can summarise the extracts, but primary-source verification is still required.</p><label>Public topic<input id="wbQuery" maxlength="300"></label><label class="check"><input id="wbSummarize" type="checkbox">Summarise using local AI</label><button id="wbResearch">Find references</button><div id="wbSources"></div></div>';
+    '<div class="card"><h2>Public reference research</h2><p>Search Wikipedia introductions as starting references. Your query is sent to Wikipedia; do not include private information. Local AI can summarise the extracts, but primary-source verification is still required.</p><label>Public topic<input id="wbQuery" maxlength="300"></label><label class="check"><input id="wbSummarize" type="checkbox">Summarise using local AI</label><button id="wbResearch">Find references</button><button id="wbResearchDraft">Research and draft article</button><div id="wbSources"></div></div>';
   const e = id => v.querySelector("#" + id);
   const project = e("wbProject"), status = e("wbStatus"), result = e("wbResult");
   const alive = () => location.hash === "#/jiv-workbench" && status.isConnected;
@@ -113,8 +113,8 @@ route(/^\/jiv-workbench$/, async () => {
     if (d.analysis) pre(result, d.analysis);
     if (d.analysis_error) put(result, "p", d.analysis_error);
   });
-  e("wbResearch").onclick = () => work("Fetching public references…", async () => {
-    const d = await api("POST", "/api/jiv/research", {query:e("wbQuery").value.trim(),summarize:e("wbSummarize").checked});
+  const research = draft => work(draft ? "Fetching references and drafting locally…" : "Fetching public references…", async () => {
+    const d = await api("POST", "/api/jiv/research", {query:e("wbQuery").value.trim(),summarize:e("wbSummarize").checked,draft});
     if (!alive()) return;
     const sources = e("wbSources"); sources.replaceChildren();
     put(sources, "p", d.note);
@@ -124,9 +124,21 @@ route(/^\/jiv-workbench$/, async () => {
       put(sources, "p", s.extract);
     }
     if (!d.sources.length) put(sources, "p", "No matching extracts returned.");
-    if (d.analysis) pre(sources, d.analysis);
+    if (d.analysis) {
+      pre(sources, d.analysis);
+      if (draft) {
+        const download = put(sources, "button", "Export draft with source list");
+        download.onclick = () => {
+          const text = d.analysis + "\n\n## Retrieved source list\n" + d.sources.map((s,i)=>(i+1)+". "+s.title+" — "+s.url).join("\n") + "\n\nDraft: verify primary sources before publication.\n";
+          const url = URL.createObjectURL(new Blob([text], {type:"text/markdown;charset=utf-8"}));
+          const a = document.createElement("a"); a.href=url; a.download="jiv-research-draft.md"; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+        };
+      }
+    }
     if (d.analysis_error) put(sources, "p", d.analysis_error);
   });
+  e("wbResearch").onclick = () => research(false);
+  e("wbResearchDraft").onclick = () => research(true);
   try {
     const d = await api("GET", "/api/sites");
     if (!alive()) return;

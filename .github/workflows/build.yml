@@ -54,7 +54,9 @@ jobs:
       - name: Static asset, API wiring and skipped-error audit
         if: ${{ !cancelled() }}
         shell: bash
-        run: python3 tools/audit_source.py | tee source-audit.txt
+        run: |
+          set -o pipefail
+          python3 tools/audit_source.py | tee source-audit.txt
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && hashFiles('source-audit.txt') != '' }}
         with:

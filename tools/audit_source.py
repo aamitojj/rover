@@ -3,6 +3,8 @@
 from pathlib import Path
 import re
 import sys
+from collections import Counter
+from html.parser import HTMLParser
 
 root = Path(__file__).resolve().parents[1]
 go = sorted(p for p in root.rglob("*.go") if not p.name.endswith("_test.go") and ".git" not in p.parts)
@@ -24,6 +26,24 @@ for p in (root / "web").rglob("*.html"):
         if not (root / "web" / path.removeprefix("/static/")).is_file():
             missing_assets.append(f"{p.relative_to(root)}: {path}")
 
+class StaticIDParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.ids = Counter()
+
+    def handle_starttag(self, tag, attrs):
+        for key, value in attrs:
+            if key == "id" and value:
+                self.ids[value] += 1
+
+duplicate_ids = []
+for p in (root / "web").rglob("*.html"):
+    parser = StaticIDParser()
+    parser.feed(p.read_text(encoding="utf-8"))
+    for ident, count in sorted(parser.ids.items()):
+        if count > 1:
+            duplicate_ids.append(f"{p.relative_to(root)}: {ident} ({count})")
+
 unmatched = []
 calls = 0
 for p in js:
@@ -41,6 +61,9 @@ print(f"Scanned {len(go)} production Go files, {len(js)} JavaScript files, {len(
 print("Missing static assets:")
 for item in missing_assets:
     print("  " + item)
+print("Duplicate static HTML IDs:")
+for item in duplicate_ids:
+    print("  " + item)
 print("Unmatched API calls (review dynamic registration or broken wiring):")
 for item in unmatched:
     print("  " + item)
@@ -52,4 +75,4 @@ for p in go + js:
             print(f"  {p.relative_to(root)}:{i}: {line.strip()[:160]}")
 
 print("Coverage limitation: dynamic routes, DOM interaction, runtime credentials, and prose require separate review.")
-sys.exit(1 if missing_assets or unmatched else 0)
+sys.exit(1 if missing_assets or unmatched or duplicate_ids else 0)

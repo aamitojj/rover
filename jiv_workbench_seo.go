@@ -13,20 +13,20 @@ import (
 )
 
 type workbenchSEOPage struct {
-	File        string   `json:"file"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Words       int      `json:"words"`
-	H1          int      `json:"h1"`
-	Links       int      `json:"internal_link_candidates"`
-	MissingAlt  int      `json:"missing_alt"`
-	Canonical   bool     `json:"canonical"`
-	Noindex     bool     `json:"noindex"`
-	CanonicalURL string  `json:"canonical_url,omitempty"`
-	BrokenLinks []string `json:"broken_internal_links,omitempty"`
-	BodyHash    string   `json:"-"`
-	Hrefs       []string `json:"-"`
-	Findings    []string `json:"findings"`
+	File         string   `json:"file"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description"`
+	Words        int      `json:"words"`
+	H1           int      `json:"h1"`
+	Links        int      `json:"internal_link_candidates"`
+	MissingAlt   int      `json:"missing_alt"`
+	Canonical    bool     `json:"canonical"`
+	Noindex      bool     `json:"noindex"`
+	CanonicalURL string   `json:"canonical_url,omitempty"`
+	BrokenLinks  []string `json:"broken_internal_links,omitempty"`
+	BodyHash     string   `json:"-"`
+	Hrefs        []string `json:"-"`
+	Findings     []string `json:"findings"`
 }
 
 func seoAttr(n *html.Node, key string) (string, bool) {
