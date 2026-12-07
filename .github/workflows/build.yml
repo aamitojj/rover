@@ -123,6 +123,30 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" "/DAppVersion=$env:VER" installer\rover.iss
+      - name: Windows installer clean install and replacement smoke test
+        shell: pwsh
+        run: |
+          $setup = (Get-Item "dist\Rover-Setup-$env:VER.exe").FullName
+          $dest = Join-Path $env:RUNNER_TEMP "rover-install-smoke"
+          $args = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ROVERNOAUTOSTART /DIR=`"$dest`""
+          $expected = (Get-FileHash -Algorithm SHA256 rover.exe).Hash
+          try {
+            $p = Start-Process -FilePath $setup -ArgumentList $args -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Clean install exited $($p.ExitCode)" }
+            $exe = Join-Path $dest "rover.exe"
+            if ((Get-FileHash -Algorithm SHA256 $exe).Hash -ne $expected) { throw "Installed executable differs from build" }
+            Set-Content -Path $exe -Value "replacement smoke test" -NoNewline
+            $p = Start-Process -FilePath $setup -ArgumentList $args -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Reinstall exited $($p.ExitCode)" }
+            if ((Get-FileHash -Algorithm SHA256 $exe).Hash -ne $expected) { throw "Reinstall did not replace executable" }
+          } finally {
+            $uninstall = Join-Path $dest "unins000.exe"
+            if (Test-Path $uninstall) {
+              $p = Start-Process -FilePath $uninstall -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+              if ($p.ExitCode -ne 0) { throw "Uninstall exited $($p.ExitCode)" }
+            }
+          }
+          if (Test-Path (Join-Path $dest "rover.exe")) { throw "Uninstall left the executable" }
       - uses: actions/upload-artifact@v4
         with:
           name: rover-${{ env.VER }}
@@ -188,9 +212,9 @@ jobs:
         with: { path: art, pattern: "rover-*", merge-multiple: true }
       - uses: actions/download-artifact@v4
         with: { path: art, pattern: "offline-*", merge-multiple: true }
-      - name: Files, old-name copies, checksums (and optional signature)
+      - name: Files, old-name copies, checksums and release signature
         shell: bash
-        env: { UPDATE_SIGNING_KEY: "${{ secrets.UPDATE_SIGNING_KEY }}", IN_VER: "${{ inputs.version }}" }
+        env: { UPDATE_SIGNING_KEY: "${{ secrets.UPDATE_SIGNING_KEY }}", UPDATE_PUBLIC_KEY: "${{ vars.UPDATE_PUBLIC_KEY }}", IN_VER: "${{ inputs.version }}", IN_PRE: "${{ inputs.prerelease }}" }
         run: |
           v="${IN_VER#v}"; [[ -n "$v" ]] || v="${GITHUB_REF_NAME#v}"
           echo "VER=$v" >> "$GITHUB_ENV"
@@ -200,7 +224,13 @@ jobs:
           cp "Rover-Setup-$v.exe" "Dilreet-Setup-$v.exe"
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          if [[ -n "$UPDATE_SIGNING_KEY" ]]; then (cd .. && go run ./tools/signsums rel/SHA256SUMS.txt); fi
+          if [[ "$v" != *-* && "$IN_PRE" != true ]]; then
+            [[ -n "$UPDATE_SIGNING_KEY" && -n "$UPDATE_PUBLIC_KEY" ]] || { echo "::error::Stable releases require matching update signing credentials"; exit 1; }
+          fi
+          if [[ -n "$UPDATE_SIGNING_KEY" || -n "$UPDATE_PUBLIC_KEY" ]]; then
+            [[ -n "$UPDATE_SIGNING_KEY" && -n "$UPDATE_PUBLIC_KEY" ]] || { echo "::error::Configure both signing variables, or neither for a beta"; exit 1; }
+            (cd .. && go run ./tools/signsums rel/SHA256SUMS.txt)
+          fi
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

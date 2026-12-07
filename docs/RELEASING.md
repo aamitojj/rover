@@ -52,11 +52,11 @@ A version with a dash, like `v0.7.0-beta.1`, is published as a pre-release.
   connection without an account. Rover checks at most about once a day, so this is
   only hit when many PCs share one connection; it then says "try again later".
 
-## Optional: signed releases (extra protection)
+## Signed releases (required for stable)
 
-SHA256SUMS.txt protects against broken or swapped downloads. If you also want to be sure a
-release was made by you (even if someone got access to the GitHub repository), add a
-signature. Do this once:
+SHA256SUMS.txt protects against broken downloads. Stable releases also require a matching
+Ed25519 signing key and public key. Betas may be unsigned only if neither key is configured.
+The build refuses mismatched signing credentials. Configure the pair once:
 
 1. On any PC with Go: `go run ./tools/signsums -keygen`. It prints two lines.
 2. In GitHub: *Settings → Secrets and variables → Actions*:
