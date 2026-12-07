@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"errors"
 	"fmt"
 	"strconv"
@@ -76,4 +77,102 @@ func directLogScript(base string, lines int) string {
 	return "BASE=" + shellQuote(base) + "\n" +
 		"if [ ! -f \"$BASE/nginx/access.log\" ] && [ ! -f \"$BASE/nginx/error.log\" ]; then echo 'No per-project logs yet; redeploy the project to enable them.' >&2; exit 1; fi\n" +
 		"for f in \"$BASE/nginx/access.log\" \"$BASE/nginx/error.log\"; do if [ -f \"$f\" ]; then tail -n " + strconv.Itoa(lines) + " \"$f\" || exit 1; fi; done"
+}
+
+func directServingScript(base, slug string, enabled bool) string {
+	action := "disable"
+	if enabled {
+		action = "enable"
+	}
+	return "set -eu\nBASE=" + shellQuote(base) + "\nHP_SLUG=" + shellQuote(slug) + "\nACTION=" + shellQuote(action) + "\n" + directServingShell
+}
+
+const directServingShell = `
+INC="${HP_NGINX_CONFD:-/etc/nginx/conf.d}/dilreet-$HP_SLUG.conf"
+MARK="$BASE/nginx/.disabled"
+BAK="$INC.rover-serving-backup"
+[ -f "$BASE/nginx/default.conf" ] || { echo "Project config missing." >&2; exit 1; }
+[ ! -e "$BASE/nginx/.switch-backup" ] && [ ! -e "$BAK" ] || { echo "Unfinished recovery; inspect the saved configuration." >&2; exit 1; }
+EXPECTED="include $BASE/nginx/default.conf;"
+if [ -e "$INC" ] && [ "$(cat "$INC")" != "$EXPECTED" ]; then
+  echo "Unexpected include; refusing to overwrite it." >&2; exit 1
+fi
+if [ "$ACTION" = disable ]; then
+  if [ -f "$INC" ]; then
+    mv "$INC" "$BAK"
+    if ! nginx -t || ! (nginx -s reload || systemctl reload nginx); then
+      mv "$BAK" "$INC"
+      nginx -t && nginx -s reload || true
+      exit 1
+    fi
+    rm -f "$BAK"
+  fi
+  touch "$MARK"
+else
+  if [ ! -f "$INC" ]; then
+    printf '%s\n' "$EXPECTED" > "$INC"
+    if ! nginx -t || ! (nginx -s reload || systemctl reload nginx); then
+      rm -f "$INC"
+      nginx -t && nginx -s reload || true
+      exit 1
+    fi
+  fi
+  rm -f "$MARK"
+fi
+echo "Project serving state updated."
+`
+
+func apiDirectServing(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if req.Enabled == nil {
+		writeErr(w, errors.New("enabled must be specified"))
+		return
+	}
+	slug := r.PathValue("slug")
+	c := snapshotConfig()
+	s := findSite(&c, slug)
+	if s == nil || !validSlug(slug) || multiServer(s) {
+		writeErr(w, errors.New("select a single-server project"))
+		return
+	}
+	p := hostingProfile(&c, s)
+	if p == nil || p.Engine != "lite" {
+		writeErr(w, errors.New("serving controls currently require Nginx Direct"))
+		return
+	}
+	j := newJob("project-serving", func(j *Job) error {
+		return withSiteLock(slug, func() error {
+			current, err := siteOr404(slug)
+			if err != nil {
+				return err
+			}
+			if current.Server != s.Server || multiServer(current) {
+				return errors.New("hosting assignment changed")
+			}
+			r, err := runnerFor(&c, p)
+			if err != nil {
+				return err
+			}
+			out, err := runOut(r, directServingScript(siteDir(slug), slug, *req.Enabled))
+			j.Logf("%s", strings.TrimSpace(out))
+			if err != nil {
+				return err
+			}
+			return withConfig(func(cfg *Config) error {
+				x := findSite(cfg, slug)
+				if x == nil || x.Server != s.Server {
+					return errors.New("project changed before saving serving state")
+				}
+				x.Disabled = !*req.Enabled
+				return nil
+			})
+		})
+	})
+	writeJSON(w, 200, map[string]any{"job": j.ID})
 }

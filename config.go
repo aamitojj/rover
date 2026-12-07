@@ -22,6 +22,7 @@ type Site struct {
 	CreatedAt   string `json:"created_at"`
 	LastDeploy  string `json:"last_deploy,omitempty"`
 	Release     string `json:"release,omitempty"`
+	Disabled    bool   `json:"disabled,omitempty"`
 	ConfMount   bool   `json:"conf_mount,omitempty"` // nginx rules mount added (v0.2+)
 
 	// v0.3 automation

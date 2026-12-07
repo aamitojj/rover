@@ -1141,17 +1141,29 @@ function projectSettings(s, b) {
       <div class="field"><label for="sName">Name</label><div class="row"><input id="sName" value="${esc(s.name)}" style="flex:1"><button id="sRen">Rename</button></div></div>
       <label class="switch"><input type="checkbox" id="sWatch" ${s.watch ? "checked" : ""}> Watch a folder on this PC and redeploy when it changes</label>
       <div class="row" style="margin-left:52px"><input id="sWPath" value="${esc(s.watch_path || s.last_source || "")}" placeholder="C:\\Sites\\${esc(s.slug)}\\dist" style="flex:1"></div>
-      <div class="row" style="margin-top:12px"><button id="sRestart">Restart the site</button><a class="btn ghost" href="#/testing">Test a version first</a><a class="btn ghost" href="#/settings/storage">Storage settings</a></div>
+      <div class="row" style="margin-top:12px"><button id="sRestart">Restart the site</button>${s.hosting_engine === "lite" ? `<button id="sServing">${s.disabled ? "Enable website" : "Disable website"}</button>${s.domain && !s.disabled ? `<button id="sSSL">Set up / renew HTTPS</button>` : ""}<span class="small muted">${s.disabled ? "Website disabled" : "Nginx Direct"}</span>` : ""}<a class="btn ghost" href="#/testing">Test a version first</a><a class="btn ghost" href="#/settings/storage">Storage settings</a></div>
       <div class="kv small muted" style="margin-top:12px"><div>Project id</div><div><code>${esc(s.slug)}</code></div><div>Folder</div><div><code>${esc(s.folder || "")}</code></div><div>Created</div><div>${esc(ago(s.created_at))}</div><div>Coolify app</div><div><code>${esc(s.app_uuid || "")}</code></div></div>
     </div>
     <div class="card danger-zone"><h2>Danger zone</h2><label class="check"><input type="checkbox" id="sKeep"> Keep the files on the server</label><p class="small muted">The project folder on this PC (with all saved deploys) is never deleted by Rover.</p><div class="row"><button id="sDel" class="danger">Delete project</button></div><div id="sJob"></div></div>`;
   projectOrganise(s, $("#sOrg"));
   $("#sRen").onclick = (e) => busy(e.target, async () => { await api("POST", `/api/sites/${s.slug}/rename`, { name: $("#sName").value }); toast("Renamed", "success"); rerender(); });
   $("#sWatch").onchange = (e) => api("POST", `/api/sites/${s.slug}/watch`, { enabled: e.target.checked, path: $("#sWPath").value.trim() }).then(() => toast(e.target.checked ? "Watching the folder: changes deploy automatically" : "Stopped watching", "success")).catch(x => { e.target.checked = !e.target.checked; err(x); });
-  $("#sRestart").onclick = (e) => busy(e.target, async () => { if (!await confirmBox("Restart the site?", "The small web server that shows this site on your server is restarted. The site is offline for a few seconds.", "Restart")) return; await api("POST", `/api/sites/${s.slug}/restart`); toast("Restart queued", "success"); });
+  $("#sRestart").onclick = (e) => busy(e.target, async () => { if (!await confirmBox("Restart the site?", "The small web server that shows this site on your server is restarted. The site is offline for a few seconds.", "Restart")) return; await api("POST", `/api/sites/${s.slug}/restart`); toast("Restart request accepted", "success"); });
+  if ($("#sServing")) $("#sServing").onclick = (e) => busy(e.target, async () => {
+    if (!await confirmBox(s.disabled ? "Enable website?" : "Disable website?", "This changes only the selected project; its saved website files remain.", s.disabled ? "Enable" : "Disable")) return;
+    const r = await api("POST", `/api/sites/${s.slug}/serving`, {enabled: !!s.disabled});
+    const j = await jobPanel(r.job, $("#sJob"), {title: "Changing website availability", doneTitle: "Serving state updated"});
+    if (!j.error) rerender();
+  });
+  if ($("#sSSL")) $("#sSSL").onclick = (e) => busy(e.target, async () => {
+    if (!await confirmBox("Configure HTTPS?", "The domain must point to this server. Rover may install Certbot and request a certificate.", "Configure HTTPS")) return;
+    const r = await api("POST", `/api/sites/${s.slug}/ssl/certbot`);
+    const j = await jobPanel(r.job, $("#sJob"), {title: "Setting up HTTPS", doneTitle: "HTTPS verified"});
+    if (!j.error) rerender();
+  });
   $("#sDel").onclick = async (e) => {
     const keep = $("#sKeep").checked;
-    if (!await typedConfirm("Delete " + s.name + "?", `<p>This removes the project from your server${keep ? " (the files stay in /data/hostpanel/sites/" + esc(s.slug) + ")" : " including all its files and server releases"}. ${s.dns_mode === "cloudflare" ? "Its Cloudflare DNS records are removed too." : ""} The copies on this PC stay. This cannot be undone.</p>`, s.slug, "Delete project")) return;
+    if (!await typedConfirm("Delete " + s.name + "?", `<p>This removes the project from your server${keep ? " (the files stay in /data/hostpanel/sites/" + esc(s.slug) + ")" : " including all its files and server releases"}. ${s.dns_mode === "cloudflare" ? "Review its Cloudflare DNS records separately." : ""} The copies on this PC stay. This cannot be undone.</p>`, s.slug, "Delete project")) return;
     busy(e.target, async () => {
       const r = await api("DELETE", `/api/sites/${s.slug}` + (keep ? "?keep_files=1" : ""));
       const j = await jobPanel(r.job, $("#sJob"), { title: "Deleting", doneTitle: "Deleted" });

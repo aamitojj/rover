@@ -187,7 +187,7 @@ func domainTick(now time.Time) {
 		return
 	}
 	for _, s := range c.Sites {
-		if s.Domain == "" || s.DomainLive || !onActive(&c, s) {
+		if s.Disabled || s.Domain == "" || s.DomainLive || !onActive(&c, s) {
 			continue
 		}
 		bg.mu.Lock()
@@ -210,7 +210,11 @@ func domainTick(now time.Time) {
 			continue
 		}
 		if _, err := applyDomainNow(s.Slug, false); err == nil {
-			notify("success", s.Slug, fmt.Sprintf("DNS for %s is ready. The site is being switched to it; HTTPS follows in a minute or two.", s.Domain))
+			message := fmt.Sprintf("DNS for %s is ready. Domain configuration applied; HTTPS verification is pending.", s.Domain)
+			if p := hostingProfile(&c, s); p != nil && p.Engine == "lite" {
+				message = fmt.Sprintf("DNS for %s is ready. Use Project settings > Set up HTTPS to request a certificate.", s.Domain)
+			}
+			notify("success", s.Slug, message)
 		}
 	}
 }
@@ -227,7 +231,7 @@ var tlsCheck = func(host string) error {
 func httpsTick() {
 	c := snapshotConfig()
 	for _, s := range c.Sites {
-		if s.Domain == "" || !s.DomainLive || s.HTTPSActive {
+		if s.Disabled || s.Domain == "" || !s.DomainLive || s.HTTPSActive {
 			continue
 		}
 		if err := tlsCheck(s.Domain); err != nil {

@@ -198,6 +198,9 @@ echo ok`, shellQuote(siteDir(slug)), placeholderHTML, defaultNginxConf(), "HPCON
 // deployWorkspace publishes exactly the tested files of ws plus the nginx
 // config generated from its rules.
 func deployWorkspace(j *Job, slug string, ws *Workspace) error {
+	if s, err := siteOr404(slug); err == nil && s.Disabled && !ws.draft {
+		return errors.New("project is disabled; enable it before publishing")
+	}
 	if err := ws.verifyUnchanged(); err != nil {
 		return err
 	}

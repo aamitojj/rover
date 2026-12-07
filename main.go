@@ -385,7 +385,9 @@ func routes() http.Handler {
 	mux.HandleFunc("DELETE /api/sites/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
 		keep := r.URL.Query().Get("keep_files") == "1"
-		j := newJob("delete", func(j *Job) error { return deleteSiteJob(j, slug, keep) })
+		j := newJob("delete", func(j *Job) error {
+			return withSiteLock(slug, func() error { return deleteSiteJob(j, slug, keep) })
+		})
 		writeJSON(w, 200, map[string]any{"job": j.ID})
 	})
 	mux.HandleFunc("POST /api/sites/{slug}/deploy", apiDeploy)
@@ -630,6 +632,7 @@ func apiSites(w http.ResponseWriter, r *http.Request) {
 		State      string        `json:"state"` // live | down | busy | unknown | new
 		Health     *HealthResult `json:"health,omitempty"`
 		LastStatus string        `json:"last_status,omitempty"`
+		Engine     string        `json:"hosting_engine,omitempty"`
 	}
 	health := healthSnapshot()
 	rows := make([]row, 0, len(c.Sites))
@@ -670,8 +673,14 @@ func apiSites(w http.ResponseWriter, r *http.Request) {
 			sc.Access = &SiteAccess{User: sc.Access.User}
 		}
 		rw := row{Site: &sc, Status: st, FQDN: a.FQDN, State: liveState(st)}
+		if p := hostingProfile(&c, s); p != nil {
+			rw.Engine = p.Engine
+		}
 		if s.LastDeploy == "" {
 			rw.State = "new"
+		}
+		if s.Disabled {
+			rw.State, rw.Status = "down", "disabled"
 		}
 		if h, ok := health[s.Slug]; ok {
 			rw.Health = &h

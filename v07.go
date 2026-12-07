@@ -25,6 +25,9 @@ func migrateV07(c *Config) {
 // applyDomainSpecial handles a main server without Coolify (lite or This
 // PC). done=false means the normal Coolify path applies.
 func applyDomainSpecial(s *Site) (bool, error) {
+	if s.Disabled {
+		return true, errors.New("enable the project before changing its domain")
+	}
 	c := snapshotConfig()
 	p := hostingProfile(&c, s)
 	if p == nil || (p.Engine != "lite" && p.Kind != "thispc") {

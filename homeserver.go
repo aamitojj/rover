@@ -74,6 +74,10 @@ hp_container() { :; }
 hp_conf_install() {
   CD="$BASE/nginx"
   mkdir -p "$CD" || return 1
+  if [ -f "$CD/.disabled" ]; then
+    echo "Project is disabled; enable it before publishing or changing domains." >&2
+    return 1
+  fi
   if [ -f "$CD/default.conf" ]; then cp -f "$CD/default.conf" "$CD/.prev.conf.bak" || return 1; else rm -f "$CD/.prev.conf.bak" || return 1; fi
   if grep -q 'listen 80 default_server' "$1"; then
     sed -e 's#listen 80 default_server;#listen 80; listen 443 ssl; ssl_certificate /etc/ssl/certs/ssl-cert-snakeoil.pem; ssl_certificate_key /etc/ssl/private/ssl-cert-snakeoil.key;#' \
@@ -83,6 +87,23 @@ hp_conf_install() {
         -e 's#\([$<{]\)hp_#\1hp%[1]s_#g' "$1" > "$CD/.new.tmp" || return 1
   else
     cp -f "$1" "$CD/.new.tmp" || return 1
+  fi
+  # Preserve Rover-managed real TLS across ordinary releases.
+  CERT_DIR="${HP_NGINX_CERT_ROOT:-/etc/letsencrypt/live}/rover-%[2]s"
+  if [ -s "$CERT_DIR/fullchain.pem" ] && [ -s "$CERT_DIR/privkey.pem" ]; then
+    if ! grep -E '^[[:space:]]*ssl_certificate[[:space:]]' "$CD/.new.tmp" | grep -v 'ssl-cert-snakeoil.pem' >/dev/null; then
+      sed -i \
+        -e 's#listen 80; listen 443 ssl; ssl_certificate /etc/ssl/certs/ssl-cert-snakeoil.pem; ssl_certificate_key /etc/ssl/private/ssl-cert-snakeoil.key;#listen 80;#' \
+        -e '/^[[:space:]]*listen 443 ssl;[[:space:]]*$/d' \
+        -e '/^[[:space:]]*listen \[::\]:443 ssl;[[:space:]]*$/d' \
+        -e '\#^[[:space:]]*ssl_certificate /etc/ssl/certs/ssl-cert-snakeoil.pem;[[:space:]]*$#d' \
+        -e '\#^[[:space:]]*ssl_certificate_key /etc/ssl/private/ssl-cert-snakeoil.key;[[:space:]]*$#d' \
+        "$CD/.new.tmp" || return 1
+      if ! grep -qE '^[[:space:]]*listen 80;[[:space:]]*$' "$CD/.new.tmp"; then
+        echo "Cannot insert managed TLS into an unrecognized nginx config." >&2; return 1
+      fi
+      sed -i "/^[[:space:]]*listen 80;[[:space:]]*$/a\\    listen 443 ssl;\\n    listen [::]:443 ssl;\\n    ssl_certificate $CERT_DIR/fullchain.pem;\\n    ssl_certificate_key $CERT_DIR/privkey.pem;" "$CD/.new.tmp" || return 1
+    fi
   fi
   # Debian's optional preview certificate is not installed on many RPM hosts.
   # Only remove Rover's own preview TLS directives, never a real certificate.
@@ -183,6 +204,16 @@ command -v nginx >/dev/null || { echo "Nginx not found in the remote command PAT
 %[5]s
 echo "Preparing website directory: $BASE"
 mkdir -p "$BASE/releases/initial" "$BASE/nginx" "$BASE/nginx-releases"
+if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" = Enforcing ]; then
+  echo "SELinux is enforcing. Checking scoped website file contexts."
+  if command -v semanage >/dev/null 2>&1 && command -v restorecon >/dev/null 2>&1; then
+    semanage fcontext -a -t httpd_sys_content_t "$BASE(/.*)?" 2>/dev/null ||
+      semanage fcontext -m -t httpd_sys_content_t "$BASE(/.*)?" || exit 1
+    restorecon -R "$BASE"
+  else
+    echo "WARNING: SELinux file-context tools unavailable; a 403 may require an administrator to label the website directory." >&2
+  fi
+fi
 printf '%%s' %[6]s > "$BASE/nginx/.hosts"
 cat > "$BASE/nginx-releases/_default.conf" <<'%[4]s'
 %[3]s
@@ -193,7 +224,8 @@ if [ ! -e "$BASE/html" ]; then
 HPEOF
   ln -sfn releases/initial "$BASE/html"
 fi
-chmod -R a+rX "$BASE"
+chmod a+rx "$BASE" "$BASE/nginx" "$BASE/releases" "$BASE/nginx-releases"
+chmod -R a+rX "$BASE/releases/initial"
 if [ -s "$BASE/nginx/default.conf" ]; then
   hp_conf_install "$BASE/nginx/default.conf"
 else
@@ -210,6 +242,7 @@ func liteHostsScript(base, slug string, hosts []string) string {
 	return fmt.Sprintf(`set -e
 BASE=%[1]s
 %[3]s
+if [ -f "$BASE/nginx/.disabled" ]; then echo "Enable the project before changing its domain." >&2; exit 1; fi
 printf '%%s' %[2]s > "$BASE/nginx/.hosts"
 for f in "$BASE"/nginx-releases/*.conf; do
   if [ -f "$f" ] && ! grep -q 'listen 80 default_server' "$f"; then
