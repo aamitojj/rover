@@ -300,6 +300,8 @@ func registerWorkbenchRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/jiv/workbench/{slug}/export", apiWorkbenchExport)
 	mux.HandleFunc("POST /api/jiv/workbench/{slug}/stage", apiWorkbenchStage)
 	mux.HandleFunc("GET /api/jiv/workbench/{slug}/seo", apiWorkbenchSEO)
+	mux.HandleFunc("POST /api/jiv/workbench/{slug}/sitemap", apiGeneratedSitemap)
+	mux.HandleFunc("POST /api/jiv/workbench/{slug}/sitemap-submit", apiSubmitSitemap)
 	mux.HandleFunc("POST /api/jiv/workbench/{slug}/google", apiWorkbenchGoogle)
 	mux.HandleFunc("POST /api/jiv/research", apiWorkbenchResearch)
 }

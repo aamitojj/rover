@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -30,13 +31,15 @@ func notify(level, site, text string) {
 	if notifyHook != nil {
 		notifyHook(level, site, text)
 	}
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		c.Notices = append(c.Notices, Notice{ID: randHex(6), Time: time.Now().UTC().Format(time.RFC3339), Level: level, Text: redact(text, false), Site: site})
 		if n := len(c.Notices); n > 100 {
 			c.Notices = c.Notices[n-100:]
 		}
 		return nil
-	})
+	}); err != nil {
+		log.Printf("Rover could not save notification: %v", err)
+	}
 }
 
 func backgroundOn(c *Config) bool { return c.BackgroundChecks == nil || *c.BackgroundChecks }
@@ -89,12 +92,17 @@ func startBackground(ctx context.Context) {
 }
 
 func backgroundTick(ctx context.Context, now time.Time) {
-	defer func() { _ = recover() }() // a bug in a check must never take the app down
+	defer func() {
+		if recover() != nil {
+			log.Print("Rover background check panicked; this tick was interrupted")
+		}
+	}()
 	expireStaged()
 	c := snapshotConfig()
 	if !backgroundOn(&c) {
 		return
 	}
+	scheduledDeployTick(now)
 	commitPollTick(ctx, now)
 	domainTick(now)
 	httpsTick()
@@ -105,11 +113,9 @@ func backgroundTick(ctx context.Context, now time.Time) {
 		bg.lastHealth = now
 		healthTick()
 		go runHealthFor(nil)
-	}
-	backupTick(now)
-	if now.Sub(bg.lastHealth) <= 10*time.Minute { // just ran health: also sample metrics
 		go monitorTick()
 	}
+	backupTick(now)
 }
 
 // bgReconnect re-opens SSH with a saved key and pinned host (never a password).

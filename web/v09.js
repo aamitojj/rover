@@ -139,7 +139,7 @@ route(/^\/analytics(?:\/([a-z0-9-]+)(?:\/(7|28|90))?)?$/, async (slug, range) =>
       <div class="card"><h2>Referrers</h2>${list(sum.referrers)}</div>
       <div class="card"><h2>Engagement</h2><p>Average page loading time (beacon): <b>${sum.engagement_ms_avg||0} ms</b>. Bots filtered: ${sum.bots_filtered||0}.</p></div>
     </div>
-    <div class="card"><h2>Website forms</h2><p class="small muted">Inspect static HTML in the local published copy. JavaScript-generated forms may not be detected. Rover does not collect submissions through this scanner.</p><button id="formsScan">Scan forms</button><div id="formsResult" role="status"></div></div>
+    <div class="card"><h2>Website forms</h2><p class="small muted">Inspect static HTML in the local published copy. JavaScript-generated forms may not be detected. Rover does not collect submissions through this scanner.</p><button id="formsScan">Scan forms</button><div id="formsResult" role="status"></div><h3>This PC contact inbox</h3><p class="small muted">Opt-in text contact forms only. Not supported for remote nginx or Coolify. Add a privacy notice, review messages and delete them when no longer needed. Inbox limit: 500 messages.</p><button id="contactInbox">Open contact inbox</button><div id="contactResult"></div></div>
     <div class="card" id="geoCard" style="margin-top:16px">
       <h2>Geolocation database (optional)</h2>
       <p class="muted small">Rover does not bundle GeoLite or any city database. If you have a MaxMind-format <code>.mmdb</code> you are allowed to use (for example <a href="https://db-ip.com/db/lite.php" target="_blank" rel="noopener">DB-IP City Lite</a>, CC-BY), point Rover at the file on this PC. Country can also come from Cloudflare's <code>CF-IPCountry</code> header.</p>
@@ -151,6 +151,39 @@ route(/^\/analytics(?:\/([a-z0-9-]+)(?:\/(7|28|90))?)?$/, async (slug, range) =>
     <p class="small muted">Optional Google Analytics, Search Console and AdSense reports use read-only official APIs. Connect the accounts in the Integration Centre (and assign them to the project if you have more than one). Add this snippet to a site (or let Rover's nginx include it): <code>&lt;script src="/__rover/r.js" defer&gt;&lt;/script&gt;</code></p>`;
   $("#analyticsDays").onchange = e => go("#/analytics/" + encodeURIComponent(slug) + "/" + e.target.value);
   $("#analyticsRefresh").onclick = () => rerender();
+  $("#contactInbox").onclick = e => busy(e.target, async () => {
+    const slot = $("#contactResult");
+    const endpoint = "/api/analytics/" + encodeURIComponent(slug) + "/inbox";
+    const refresh = async () => {
+      const data = await api("GET", endpoint);
+      if (!slot.isConnected) return;
+      slot.replaceChildren();
+      const add = (tag, text) => { const n = document.createElement(tag); n.textContent = text; slot.append(n); return n; };
+      add("p", (data.enabled ? "Collection enabled" : "Collection disabled") + " · " + data.messages.length + " messages · " + data.storage);
+      if (data.supported || data.enabled) {
+        const b = add("button", data.enabled ? "Disable collection" : "Enable collection");
+        b.onclick = () => busy(b, async () => {
+          if (!window.confirm(data.enabled ? "Stop accepting new messages?" : "Enable contact collection? You must provide a privacy notice and manage retention.")) return;
+          await api("POST", endpoint, {enabled:!data.enabled, confirmed:true});
+          await refresh();
+        });
+      }
+      if (data.enabled && data.supported) {
+        add("p", "Use this example only on your own site. It accepts text contact fields, not credentials or uploads.");
+        add("pre", '<form method="post" action="/__rover/contact"><label>Name <input name="name"></label><label>Email <input type="email" name="email" required></label><label>Message <textarea name="message" required></textarea></label><input name="website" hidden tabindex="-1" autocomplete="off"><label><input type="checkbox" name="consent" value="yes" required> I agree to the privacy notice.</label><button>Send</button></form>');
+      }
+      for (const msg of data.messages) add("pre", [msg.time, msg.name, msg.email, msg.subject, msg.message].join("\n"));
+      if (data.messages.length) {
+        const del = add("button", "Delete all inbox messages");
+        del.onclick = () => busy(del, async () => {
+          if (!window.confirm("Permanently delete all stored contact messages for this project?")) return;
+          await api("DELETE", endpoint, {confirmed:true});
+          await refresh();
+        });
+      }
+    };
+    await refresh();
+  });
   $("#formsScan").onclick = e => busy(e.target, async () => {
     const slot = $("#formsResult");
     slot.textContent = "Inspecting local project files…";

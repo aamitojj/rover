@@ -163,6 +163,7 @@ func projectFormInventory(slug string) (formInventoryReport, error) {
 }
 
 func registerFormInventoryRoutes(mux *http.ServeMux) {
+	registerContactRoutes(mux)
 	mux.HandleFunc("GET /api/analytics/{slug}/forms", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
 		if !validSlug(slug) {

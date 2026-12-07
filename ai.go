@@ -638,13 +638,16 @@ func registerAIRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("DELETE /api/ai/providers/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			delete(c.AIConns, id)
 			if strings.HasPrefix(c.AIDefault, id+"|") {
 				c.AIDefault = ""
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/ai/consent/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -672,7 +675,7 @@ func registerAIRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if req.Default != nil {
 				c.AIDefault = *req.Default
 			}
@@ -680,7 +683,10 @@ func registerAIRoutes(mux *http.ServeMux) {
 				c.AINoContext = *req.NoContext
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/ai/offline", func(w http.ResponseWriter, r *http.Request) {

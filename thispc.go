@@ -365,6 +365,10 @@ func (lh LocalHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, to+r.URL.RequestURI(), http.StatusMovedPermanently)
 		return
 	}
+	if r.URL.Path == "/__rover/contact" && r.Method == http.MethodPost && s.ContactForms && !s.Disabled && !s.Archived {
+		handleLocalContact(w, r, s.Slug)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "405 method not allowed", http.StatusMethodNotAllowed)

@@ -2,8 +2,8 @@
 route(/^\/jiv-workbench$/, async () => {
   const v = view();
   v.innerHTML = '<div class="head"><h1>Jiv Workbench</h1><a class="btn sm" href="#/command-center">Command Centre</a></div>' +
-    '<div class="card"><h2>Project batch editing</h2><p>Generate changes locally for up to eight selected or new files, review all replacements, then export an isolated ZIP or save an unpublished deployment draft. No deployment or shell execution.</p><label>Project<select id="wbProject"></select></label><button id="wbLoad">List eligible files</button><label>Existing files (Ctrl-click to select several)<select id="wbFiles" multiple size="6"></select></label><label>New file paths, one per line (optional)<textarea id="wbNew" rows="3"></textarea></label><label>Instructions<textarea id="wbInstruction" rows="5" maxlength="4000"></textarea></label><div class="row"><button id="wbPropose" class="primary">Generate batch</button><button id="wbSEO">SEO audit</button><button id="wbGoogle">Google Analytics insights</button></div><p id="wbStatus" role="status"></p><div id="wbResult"></div></div>' +
-    '<div class="card"><h2>Public reference research</h2><p>Search Wikipedia introductions as starting references. Your query is sent to Wikipedia; do not include private information. Local AI can summarise the extracts, but primary-source verification is still required.</p><label>Public topic<input id="wbQuery" maxlength="300"></label><label class="check"><input id="wbSummarize" type="checkbox">Summarise using local AI</label><button id="wbResearch">Find references</button><button id="wbResearchDraft">Research and draft article</button><div id="wbSources"></div></div>';
+    '<div class="card"><h2>Project batch editing</h2><p>Generate changes locally for up to eight selected or new files, review all replacements, then export an isolated ZIP or save an unpublished deployment draft. No deployment or shell execution.</p><label>Project<select id="wbProject"></select></label><button id="wbLoad">List eligible files</button><label>Existing files (Ctrl-click to select several)<select id="wbFiles" multiple size="6"></select></label><label>New file paths, one per line (optional)<textarea id="wbNew" rows="3"></textarea></label><label>Instructions<textarea id="wbInstruction" rows="5" maxlength="4000"></textarea></label><div class="row"><button id="wbPropose" class="primary">Generate batch</button><button id="wbSEO">SEO audit</button><button id="wbSitemap">Generate sitemap</button><button id="wbSubmitSitemap">Submit published sitemap</button><button id="wbGoogle">Google Analytics insights</button></div><p id="wbStatus" role="status"></p><div id="wbResult"></div></div>' +
+    '<div class="card"><h2>Public reference research</h2><p>Search Wikipedia introductions and optional biomedical abstracts as starting references. Your query is sent to the selected public providers; do not include private information. Local AI can summarise the extracts, but primary-source verification is still required.</p><label>Public topic<input id="wbQuery" maxlength="300"></label><label class="check"><input id="wbSummarize" type="checkbox">Summarise using local AI</label><label class="check"><input id="wbScientific" type="checkbox">Include Europe PMC scientific abstracts</label><button id="wbResearch">Find references</button><button id="wbResearchDraft">Research and draft article</button><div id="wbSources"></div></div>';
   const e = id => v.querySelector("#" + id);
   const project = e("wbProject"), status = e("wbStatus"), result = e("wbResult");
   const alive = () => location.hash === "#/jiv-workbench" && status.isConnected;
@@ -105,6 +105,30 @@ route(/^\/jiv-workbench$/, async () => {
       result.append(detail);
     }
   });
+  e("wbSitemap").onclick = () => work("Generating a candidate sitemap from local HTML…", async () => {
+    if (!project.value) throw new Error("Choose a project first.");
+    const origin = window.prompt("Canonical HTTPS origin (e.g. https://example.com)");
+    if (!origin) return;
+    const d = await api("POST", endpoint("sitemap"), {origin});
+    if (!alive()) return;
+    result.replaceChildren();
+    put(result, "p", d.note + " " + d.entries + " URLs; " + d.skipped + " HTML pages excluded.");
+    put(result, "p", "Intended location: " + d.url);
+    pre(result, d.xml);
+    const b = put(result, "button", "Download sitemap.xml");
+    b.onclick = () => {
+      const url = URL.createObjectURL(new Blob([d.xml], {type:"application/xml;charset=utf-8"}));
+      const a = document.createElement("a"); a.href=url; a.download="sitemap.xml"; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    };
+  });
+  e("wbSubmitSitemap").onclick = () => work("Submitting published sitemap to assigned Search Console property…", async () => {
+    if (!project.value) throw new Error("Choose a project first.");
+    const url = window.prompt("Already-published HTTPS sitemap URL (must be on this project's domain)");
+    if (!url || !window.confirm("Submit this published sitemap using the project's assigned Google Search Console integration? Write-authorised credentials are required.")) return;
+    const d = await api("POST", endpoint("sitemap-submit"), {url, confirmed:true});
+    if (!alive()) return;
+    result.replaceChildren(); put(result, "p", d.note);
+  });
   e("wbGoogle").onclick = () => work("Retrieving assigned Google reports and local analysis…", async () => {
     if (!project.value) throw new Error("Choose a project first.");
     const d = await api("POST", endpoint("google"), {analyze:true});
@@ -114,13 +138,14 @@ route(/^\/jiv-workbench$/, async () => {
     if (d.analysis_error) put(result, "p", d.analysis_error);
   });
   const research = draft => work(draft ? "Fetching references and drafting locally…" : "Fetching public references…", async () => {
-    const d = await api("POST", "/api/jiv/research", {query:e("wbQuery").value.trim(),summarize:e("wbSummarize").checked,draft});
+    const d = await api("POST", "/api/jiv/research", {query:e("wbQuery").value.trim(),summarize:e("wbSummarize").checked,draft,scientific:e("wbScientific").checked});
     if (!alive()) return;
     const sources = e("wbSources"); sources.replaceChildren();
     put(sources, "p", d.note);
+    for (const warning of d.warnings || []) put(sources, "p", warning);
     for (const [i,s] of d.sources.entries()) {
       put(sources, "h3", (i+1) + ". " + s.title);
-      put(sources, "p", s.url);
+      put(sources, "p", (s.provider || "Public source") + " · " + s.url);
       put(sources, "p", s.extract);
     }
     if (!d.sources.length) put(sources, "p", "No matching extracts returned.");

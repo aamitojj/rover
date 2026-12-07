@@ -23,6 +23,8 @@ type workbenchSEOPage struct {
 	Canonical    bool     `json:"canonical"`
 	Noindex      bool     `json:"noindex"`
 	CanonicalURL string   `json:"canonical_url,omitempty"`
+	CanonicalRaw string   `json:"-"`
+	MetaRefresh  bool     `json:"meta_refresh"`
 	BrokenLinks  []string `json:"broken_internal_links,omitempty"`
 	BodyHash     string   `json:"-"`
 	Hrefs        []string `json:"-"`
@@ -59,6 +61,10 @@ func inspectWorkbenchHTML(r io.Reader, file string) (workbenchSEOPage, error) {
 				}
 			case "meta":
 				name, _ := seoAttr(n, "name")
+				equiv, _ := seoAttr(n, "http-equiv")
+				if strings.EqualFold(equiv, "refresh") {
+					p.MetaRefresh = true
+				}
 				if strings.EqualFold(name, "robots") || strings.EqualFold(name, "googlebot") {
 					content, _ := seoAttr(n, "content")
 					for _, directive := range strings.FieldsFunc(strings.ToLower(content), func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
@@ -76,6 +82,7 @@ func inspectWorkbenchHTML(r io.Reader, file string) (workbenchSEOPage, error) {
 				if strings.EqualFold(rel, "canonical") && href != "" {
 					p.Canonical = true
 					p.CanonicalURL = seoDisplayURL(href)
+					p.CanonicalRaw = href
 				}
 			case "h1":
 				p.H1++

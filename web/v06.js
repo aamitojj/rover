@@ -262,13 +262,15 @@ async function overviewTab(s, b) {
 
 // ---------- Deploys ----------
 async function deploysTab(s, b) {
-  b.innerHTML = `<div class="card"><div class="card-head"><h2>Deploy a new version</h2><span class="grow"></span><label class="switch small" title="Like Netlify's locked deploys: watched-folder and Git deploys are saved as drafts until you publish them"><input type="checkbox" id="dLock" ${s.locked ? "checked" : ""}> Lock publishing</label></div><div id="dLockNote">${lockNote(s.locked)}</div><div class="dzwrap" id="dDz"></div></div><div id="dOld"></div>`;
+  b.innerHTML = `<div class="card"><div class="card-head"><h2>Deploy a new version</h2><span class="grow"></span><label class="switch small" title="Like Netlify's locked deploys: watched-folder and Git deploys are saved as drafts until you publish them"><input type="checkbox" id="dLock" ${s.locked ? "checked" : ""}> Lock publishing</label></div><div id="dLockNote">${lockNote(s.locked)}</div><div class="dzwrap" id="dDz"></div></div><div id="dOld"></div><div class="card"><h2>Scheduled publication</h2><p class="small muted">Choose a saved draft, keep Rover open and your PC awake. One-time schedule; missed windows expire after 15 minutes. Project changes or static failures block publication. Nginx Direct and This PC, single-server projects only.</p><div id="dSchedule"></div></div>`;
   deployZone($("#dDz"), s, { onDone: () => later(rerender, 1500) });
   $("#dLock").onchange = (e) => saveCfg(s, { locked: e.target.checked }, e.target.checked ? "Publishing locked: automatic deploys are saved as drafts" : "Publishing unlocked").then(() => { $("#dLockNote").innerHTML = lockNote(e.target.checked); return loadSites(); }).catch(x => { e.target.checked = !e.target.checked; err(x); });
   await projectDeploysV05(s, $("#dOld"));
   // Drafts: badge + Preview, and clearer labels.
   let r; try { r = await api("GET", `/api/projects/${s.slug}/deploys`); } catch (e) { return; }
   const byId = {}; (r.deploys || []).forEach(d => byId[d.id] = d);
+  const scheduleBox = $("#dSchedule", b);
+  if (scheduleBox) await showDeploySchedule(s, scheduleBox, r.deploys || []);
   $$("#dList li[data-id]").forEach(li => {
     const d = byId[li.dataset.id]; if (!d) return;
     const pub = $("[data-a=publish]", li);
@@ -635,3 +637,40 @@ curScreen = function () {
   if (a === "new") return ({ git: "git", netlify: "netlify", template: "new" })[p[1]] || "new";
   return a;
 };
+
+async function showDeploySchedule(s, slot, deploys) {
+  const endpoint = "/api/projects/" + encodeURIComponent(s.slug) + "/schedule";
+  const refresh = async () => {
+    const data = await api("GET", endpoint);
+    if (!slot.isConnected) return;
+    slot.replaceChildren();
+    const add = (tag, text) => { const el = document.createElement(tag); el.textContent = text; slot.append(el); return el; };
+    if (data.schedule) {
+      const q = data.schedule;
+      add("p", q.state + " · " + q.draft + " · " + new Date(q.due).toLocaleString());
+      if (q.error) add("p", q.error);
+      if (q.state === "queued") {
+        const cancel = add("button", "Cancel scheduled publish");
+        cancel.onclick = () => busy(cancel, async () => { await api("DELETE", endpoint); await refresh(); });
+        return;
+      }
+      if (q.state === "running") return;
+    }
+    const drafts = deploys.filter(d => d.status === "draft");
+    if (!drafts.length) { add("p", "Save a deployment draft before scheduling."); return; }
+    const select = add("select", "");
+    select.setAttribute("aria-label", "Approved draft");
+    for (const d of drafts) { const o = document.createElement("option"); o.value = d.id; o.textContent = d.id; select.append(o); }
+    const time = add("input", "");
+    time.type = "datetime-local"; time.setAttribute("aria-label", "Local publication date and time");
+    const btn = add("button", "Schedule selected draft");
+    btn.onclick = () => busy(btn, async () => {
+      const due = new Date(time.value);
+      if (!time.value || !Number.isFinite(due.getTime())) throw new Error("Choose a valid publication time");
+      if (!window.confirm("Publish this exact draft automatically at " + due.toLocaleString() + "? Review it first. Keep Rover running and background checks enabled.")) return;
+      await api("POST", endpoint, {draft:select.value, due:due.toISOString(), confirmed:true});
+      await refresh();
+    });
+  };
+  try { await refresh(); } catch (e) { if (slot.isConnected) slot.textContent = e.message; }
+}

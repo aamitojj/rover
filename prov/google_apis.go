@@ -114,7 +114,7 @@ func (gscProv) Meta() Meta {
 			{Key: "json", Label: "Or a service account JSON", Secret: true, Multiline: true, Optional: true, Hint: "The service account must be added as a user in Search Console"},
 			{Key: "site_url", Label: "Site URL (optional)", Optional: true, Placeholder: "https://example.com/", Hint: "Or sc-domain:example.com. Leave blank to use the project's domain."},
 		},
-		Scopes: []string{"webmasters.readonly only."},
+		Scopes: []string{"webmasters.readonly for reports; webmasters for explicitly confirmed sitemap submission."},
 	}
 }
 
@@ -141,6 +141,17 @@ func (gscProv) Test(ctx context.Context, tr *Transport, creds map[string]string)
 		info.Who = info.Resources[0].Name
 	}
 	return info, nil
+}
+
+// GSCSubmitSitemap uses the explicit write scope, never the default sign-in.
+func GSCSubmitSitemap(ctx context.Context, tr *Transport, creds map[string]string, property, sitemap string) error {
+	hdr, err := googleBearer(ctx, tr, creds, "https://www.googleapis.com/auth/webmasters")
+	if err != nil {
+		return err
+	}
+	base := tr.BaseURL("gsc", "https://searchconsole.googleapis.com")
+	u := base + "/webmasters/v3/sites/" + url.PathEscape(property) + "/sitemaps/" + url.PathEscape(sitemap)
+	return tr.DoJSON(ctx, "PUT", u, hdr, nil, nil)
 }
 
 // GSCQuery runs a searchAnalytics query.

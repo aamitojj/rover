@@ -54,14 +54,15 @@ type Site struct {
 	Server string `json:"server,omitempty"`
 
 	// v0.6 project hub (all optional).
-	Locked     bool        `json:"locked,omitempty"`      // automatic deploys are saved as drafts
-	BuildCmd   string      `json:"build_cmd,omitempty"`   // "npm run <script>" for Git projects
-	PublishDir string      `json:"publish_dir,omitempty"` // folder to serve, overrides auto-detect
-	Access     *SiteAccess `json:"access,omitempty"`      // password protection (nginx basic auth)
-	Primary    string      `json:"primary,omitempty"`     // "", "apex" or "www"
-	AlertDown  *bool       `json:"alert_down,omitempty"`  // default on
-	AlertFail  *bool       `json:"alert_fail,omitempty"`  // default on
-	NoBackup   bool        `json:"no_backup,omitempty"`   // leave out of scheduled backups
+	Locked       bool        `json:"locked,omitempty"`        // automatic deploys are saved as drafts
+	BuildCmd     string      `json:"build_cmd,omitempty"`     // "npm run <script>" for Git projects
+	PublishDir   string      `json:"publish_dir,omitempty"`   // folder to serve, overrides auto-detect
+	Access       *SiteAccess `json:"access,omitempty"`        // password protection (nginx basic auth)
+	Primary      string      `json:"primary,omitempty"`       // "", "apex" or "www"
+	AlertDown    *bool       `json:"alert_down,omitempty"`    // default on
+	AlertFail    *bool       `json:"alert_fail,omitempty"`    // default on
+	NoBackup     bool        `json:"no_backup,omitempty"`     // leave out of scheduled backups
+	ContactForms bool        `json:"contact_forms,omitempty"` // explicit opt-in for This PC contact inbox
 
 	// v0.7: the same project on several servers at once.
 	Servers     []string            `json:"servers,omitempty"`      // extra servers (Site.Server stays the main one)

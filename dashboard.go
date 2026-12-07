@@ -254,8 +254,14 @@ func registerDashboardRoutes(mux *http.ServeMux) {
 		var req struct {
 			Hidden bool `json:"hidden"`
 		}
-		_ = readJSON(r, &req)
-		_ = withConfig(func(c *Config) error { c.SetupHidden = req.Hidden; return nil })
+		if err := readJSON(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if err := withConfig(func(c *Config) error { c.SetupHidden = req.Hidden; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 }

@@ -12,9 +12,10 @@ import (
 )
 
 type workbenchSource struct {
-	Title   string `json:"title"`
-	URL     string `json:"url"`
-	Extract string `json:"extract"`
+	Title    string `json:"title"`
+	URL      string `json:"url"`
+	Extract  string `json:"extract"`
+	Provider string `json:"provider,omitempty"`
 }
 
 func workbenchResearch(ctx context.Context, query string) ([]workbenchSource, error) {
@@ -58,7 +59,7 @@ func workbenchResearch(ctx context.Context, query string) ([]workbenchSource, er
 		if err != nil || u.Scheme != "https" || u.Host != "en.wikipedia.org" || p.Title == "" || p.Extract == "" {
 			continue
 		}
-		out = append(out, workbenchSource{Title: p.Title, URL: p.FullURL, Extract: p.Extract})
+		out = append(out, workbenchSource{Title: p.Title, URL: p.FullURL, Extract: p.Extract, Provider: "Wikipedia"})
 		if len(out) == 5 {
 			break
 		}
@@ -68,9 +69,10 @@ func workbenchResearch(ctx context.Context, query string) ([]workbenchSource, er
 
 func apiWorkbenchResearch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Query     string `json:"query"`
-		Summarize bool   `json:"summarize"`
-		Draft     bool   `json:"draft"`
+		Query      string `json:"query"`
+		Summarize  bool   `json:"summarize"`
+		Draft      bool   `json:"draft"`
+		Scientific bool   `json:"scientific"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, err)
@@ -84,11 +86,24 @@ func apiWorkbenchResearch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	sources, err := workbenchResearch(ctx, req.Query)
 	cancel()
+	warnings := []string{}
 	if err != nil {
-		writeErr(w, err)
-		return
+		warnings = append(warnings, "Wikipedia references unavailable")
 	}
-	out := map[string]any{"sources": sources, "retrieved": time.Now().UTC(), "note": "Wikipedia introductory extracts are starting references, not independently verified facts or primary evidence. Check official sources before publishing."}
+	if req.Scientific {
+		sc, stop := context.WithTimeout(r.Context(), 25*time.Second)
+		other, err := scientificReferences(sc, req.Query)
+		stop()
+		if err != nil {
+			warnings = append(warnings, "Europe PMC references unavailable")
+		} else {
+			sources = append(sources, other...)
+		}
+	}
+	if sources == nil {
+		sources = []workbenchSource{}
+	}
+	out := map[string]any{"sources": sources, "retrieved": time.Now().UTC(), "warnings": warnings, "note": "Wikipedia extracts and optional Europe PMC scientific abstracts are starting references. An abstract may not reflect the whole paper; verify study quality, applicability, retractions and primary evidence before publishing."}
 	if (req.Summarize || req.Draft) && len(sources) > 0 {
 		b, _ := json.Marshal(sources)
 		ctx, cancel := context.WithTimeout(r.Context(), 7*time.Minute)

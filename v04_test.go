@@ -458,6 +458,7 @@ func TestProjectArchiveIndexCompareRetention(t *testing.T) {
 		} else {
 			_ = withConfig(func(c *Config) error { findSite(c, "shop").Release = release; return nil })
 		}
+		recordPublishedSnapshot(j, "shop", ws, derr)
 		finishDeploy("shop", rec.ID, derr)
 		return rec
 	}
@@ -472,8 +473,8 @@ func TestProjectArchiveIndexCompareRetention(t *testing.T) {
 	if ix.find(r1.ID).Status != "published" || ix.find(r3.ID).Status != "failed" || ix.find(r2.ID).Release != "20260101-000002" || ix.find(r1.ID).Checks == nil || ix.find(r1.ID).Source != "drop" {
 		t.Fatalf("records %+v %+v %+v", ix.find(r1.ID), ix.find(r2.ID), ix.find(r3.ID))
 	}
-	// current\ holds the last deploy's files.
-	if b, _ := os.ReadFile(filepath.Join(dir, "current", "index.html")); string(b) != "<h1>v3</h1>" {
+	// current holds the last successfully published files, not a failed attempt.
+	if b, _ := os.ReadFile(filepath.Join(dir, "current", "index.html")); string(b) != "<h1>v2</h1>" {
 		t.Errorf("current = %q", b)
 	}
 	m1, _ := zipManifest(filepath.Join(dir, "deploys", r1.File))

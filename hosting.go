@@ -532,7 +532,7 @@ func registerHostingRoutes(mux *http.ServeMux) {
 	// working. Only the saved token/keys are deleted from this PC.
 	mux.HandleFunc("DELETE /api/hosting/accounts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			keep := c.HostingAccounts[:0]
 			for _, a := range c.HostingAccounts {
 				if a.ID != id {
@@ -546,7 +546,10 @@ func registerHostingRoutes(mux *http.ServeMux) {
 				}
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("GET /api/hosting/accounts/{id}/plans", func(w http.ResponseWriter, r *http.Request) {
