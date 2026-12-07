@@ -263,7 +263,10 @@ func writeZip(dst, root string) (files int, bytes int64, err error) {
 // replaceDir makes dst an exact copy of src.
 func replaceDir(dst, src string) error {
 	tmp := dst + ".new"
-	os.RemoveAll(tmp)
+	if err := os.RemoveAll(tmp); err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
 	entries, err := dirEntries(src)
 	if err != nil {
 		return err
@@ -283,22 +286,38 @@ func replaceDir(dst, src string) error {
 			return err
 		}
 		_, err = io.Copy(out, rc)
-		rc.Close()
-		out.Close()
+		err = errors.Join(err, rc.Close(), out.Close())
 		if err != nil {
 			return err
 		}
 	}
-	_ = os.MkdirAll(tmp, 0o755)
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		return err
+	}
 	old := dst + ".old"
-	os.RemoveAll(old)
+	if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
+		if _, e := os.Stat(old); e == nil {
+			if err := os.Rename(old, dst); err != nil {
+				return err
+			}
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+	} else if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(old); err != nil {
+		return err
+	}
 	if _, err := os.Stat(dst); err == nil {
 		if err := os.Rename(dst, old); err != nil {
 			return err
 		}
 	}
 	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Rename(old, dst)
+		if _, e := os.Stat(old); e == nil {
+			return errors.Join(err, os.Rename(old, dst))
+		}
 		return err
 	}
 	return os.RemoveAll(old)
@@ -339,8 +358,6 @@ func archiveDeploy(j *Job, slug string, ws *Workspace) *DeployRecord {
 	}
 	if ws.draft {
 		rec.Status = "draft"
-	} else if err := replaceDir(filepath.Join(dir, "current"), ws.Root); err != nil {
-		j.Logf("WARNING: could not update %s: %v", filepath.Join(dir, "current"), err)
 	}
 	ix, err := readIndex(dir)
 	if err != nil {
@@ -361,15 +378,40 @@ func archiveDeploy(j *Job, slug string, ws *Workspace) *DeployRecord {
 		}
 	}
 	j.Logf("Saved a copy of this deploy on this PC: %s", zp)
-	if fw := ws.Project.Framework; fw != "" && !ws.draft {
-		_ = withConfig(func(c *Config) error {
+	return rec
+}
+
+// Keep the local current copy in sync only after confirmed publication.
+// A partial multi-target release counts if at least one target is live.
+func publishedSnapshotEligible(deployErr error) bool {
+	var pe *partialError
+	return deployErr == nil || (errors.As(deployErr, &pe) && !pe.Nothing)
+}
+
+func recordPublishedSnapshot(j *Job, slug string, ws *Workspace, deployErr error) {
+	if !publishedSnapshotEligible(deployErr) {
+		return
+	}
+	dir, _, err := projectDir(slug)
+	if err == nil {
+		projMu.Lock()
+		err = replaceDir(filepath.Join(dir, "current"), ws.Root)
+		projMu.Unlock()
+	}
+	if err != nil {
+		j.Logf("WARNING: publication reached the hosting target, but the local current snapshot could not be updated: %v", err)
+		return
+	}
+	if fw := ws.Project.Framework; fw != "" {
+		if err := withConfig(func(c *Config) error {
 			if st := findSite(c, slug); st != nil {
 				st.Framework = fw
 			}
 			return nil
-		})
+		}); err != nil {
+			j.Logf("WARNING: could not save detected project framework: %v", err)
+		}
 	}
-	return rec
 }
 
 // finishDeploy records the outcome and applies the retention setting.

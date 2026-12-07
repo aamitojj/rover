@@ -240,6 +240,7 @@ func deployWorkspace(j *Job, slug string, ws *Workspace) error {
 	j.Logf("Rules: %d redirect/rewrite and %d header rules -> production nginx config. Build fingerprint %s", nr, nh, ws.Hash[:12])
 	if ws.restoreOf != "" {
 		err := deploySiteJob(j, slug, tarball, n, size, generateNginxConf(ws.Rules, ws.Files))
+		recordPublishedSnapshot(j, slug, ws, err)
 		if err == nil {
 			c := snapshotConfig()
 			if s := findSite(&c, slug); s != nil {
@@ -250,6 +251,7 @@ func deployWorkspace(j *Job, slug string, ws *Workspace) error {
 	}
 	rec := archiveDeploy(j, slug, ws)
 	err = deployMaybeIncremental(j, slug, entries, tarball, n, size, generateNginxConf(ws.Rules, ws.Files))
+	recordPublishedSnapshot(j, slug, ws, err)
 	if rec != nil {
 		finishDeploy(slug, rec.ID, err)
 	}
