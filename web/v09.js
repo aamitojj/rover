@@ -104,7 +104,8 @@ function connectInteg(p, editId, existing) {
   });
 }
 
-route(/^\/analytics(?:\/([a-z0-9-]+))?$/, async (slug) => {
+route(/^\/analytics(?:\/([a-z0-9-]+)(?:\/(7|28|90))?)?$/, async (slug, range) => {
+  const days = Number(range) || 28;
   
   let sites = [];
   try { const st = await api("GET", "/api/sites"); sites = st.sites || st || []; } catch (e) {}
@@ -116,11 +117,13 @@ route(/^\/analytics(?:\/([a-z0-9-]+))?$/, async (slug) => {
     return;
   }
   let sum = {};
-  try { sum = await api("GET", `/api/analytics/${encodeURIComponent(slug)}?days=28`); } catch (e) { return err(e); }
-  const chips = sites.map(s => `<a class="chip${(s.slug||s.Slug)===slug?" on":""}" href="#/analytics/${esc(s.slug||s.Slug)}">${esc(s.name||s.Name||s.slug)}</a>`).join("");
+  try { sum = await api("GET", `/api/analytics/${encodeURIComponent(slug)}?days=${days}`); } catch (e) { return err(e); }
+  const chips = sites.map(s => `<a class="chip${(s.slug||s.Slug)===slug?" on":""}" href="#/analytics/${esc(s.slug||s.Slug)}/${days}">${esc(s.name||s.Name||s.slug)}</a>`).join("");
   const list = (rows) => (rows && rows.length ? rows.map(r => `<div class="frow"><span class="grow">${esc(r.name)}</span><b>${r.count}</b></div>`).join("") : `<p class="muted small">Nothing yet.</p>`);
   v.innerHTML = `<div class="head"><h1>Analytics</h1></div>
     <div class="chips">${chips}</div>
+    <div class="row"><label for="analyticsDays">Report period</label><select id="analyticsDays">${[7,28,90].map(d=>`<option value="${d}" ${d===days?"selected":""}>Last ${d} days</option>`).join("")}</select><button id="analyticsRefresh">Refresh</button></div>
+    <p class="muted small">Estimated uniques are daily unique hashes, not unique people over the entire period.</p>
     <p class="muted small">${esc(sum.geo_note || "Country comes from the Cloudflare CF-IPCountry header, or from a GeoLite-style database you provide. Rover does not bundle one.")}</p>
     <div class="cards four">
       <div class="card"><div class="muted small">Pageviews</div><div class="stat">${sum.pageviews||0}</div></div>
@@ -134,8 +137,9 @@ route(/^\/analytics(?:\/([a-z0-9-]+))?$/, async (slug) => {
       <div class="card"><h2>Devices</h2>${list(sum.devices)}</div>
       <div class="card"><h2>Browsers</h2>${list(sum.browsers)}</div>
       <div class="card"><h2>Referrers</h2>${list(sum.referrers)}</div>
-      <div class="card"><h2>Engagement</h2><p>Average time to interactive (beacon): <b>${sum.engagement_ms_avg||0} ms</b>. Bots filtered: ${sum.bots_filtered||0}.</p></div>
+      <div class="card"><h2>Engagement</h2><p>Average page loading time (beacon): <b>${sum.engagement_ms_avg||0} ms</b>. Bots filtered: ${sum.bots_filtered||0}.</p></div>
     </div>
+    <div class="card"><h2>Website forms</h2><p class="small muted">Inspect static HTML in the local published copy. JavaScript-generated forms may not be detected. Rover does not collect submissions through this scanner.</p><button id="formsScan">Scan forms</button><div id="formsResult" role="status"></div></div>
     <div class="card" id="geoCard" style="margin-top:16px">
       <h2>Geolocation database (optional)</h2>
       <p class="muted small">Rover does not bundle GeoLite or any city database. If you have a MaxMind-format <code>.mmdb</code> you are allowed to use (for example <a href="https://db-ip.com/db/lite.php" target="_blank" rel="noopener">DB-IP City Lite</a>, CC-BY), point Rover at the file on this PC. Country can also come from Cloudflare's <code>CF-IPCountry</code> header.</p>
@@ -145,6 +149,17 @@ route(/^\/analytics(?:\/([a-z0-9-]+))?$/, async (slug) => {
     </div>
     <div id="gReports"><p class="small muted">Loading Google reports…</p></div>
     <p class="small muted">Optional Google Analytics, Search Console and AdSense reports use read-only official APIs. Connect the accounts in the Integration Centre (and assign them to the project if you have more than one). Add this snippet to a site (or let Rover's nginx include it): <code>&lt;script src="/__rover/r.js" defer&gt;&lt;/script&gt;</code></p>`;
+  $("#analyticsDays").onchange = e => go("#/analytics/" + encodeURIComponent(slug) + "/" + e.target.value);
+  $("#analyticsRefresh").onclick = () => rerender();
+  $("#formsScan").onclick = e => busy(e.target, async () => {
+    const slot = $("#formsResult");
+    slot.textContent = "Inspecting local project files…";
+    try {
+      const data = await api("GET", `/api/analytics/${encodeURIComponent(slug)}/forms`);
+      if (!slot.isConnected) return;
+      slot.innerHTML = `<p>${data.forms.length} detected forms across ${data.pages} HTML pages scanned. ${data.skipped} oversized pages skipped.${data.truncated ? " Results limited to 500 forms." : ""}</p>` + (data.forms.length ? `<div style="overflow:auto"><table><thead><tr><th>Page / form</th><th>Method</th><th>Action</th><th>Assessment</th><th>Named fields</th></tr></thead><tbody>${data.forms.map(f=>`<tr><td>${esc(f.page)} · ${esc(f.name)}</td><td>${esc(f.method)}</td><td>${esc(f.action)}</td><td>${esc(f.mode)}${f.password?" · password field":""}${f.upload?" · file upload":""}</td><td>${f.fields}</td></tr>`).join("")}</tbody></table></div>` : "<p>No static forms detected.</p>");
+    } catch (x) { if (slot.isConnected) slot.textContent = x.message; }
+  });
   try {
     const st = await api("GET", "/api/analytics/settings");
     if ($("#mmdbPath")) $("#mmdbPath").value = (st.settings && st.settings.mmdb_path) || "";
@@ -156,7 +171,7 @@ route(/^\/analytics(?:\/([a-z0-9-]+))?$/, async (slug) => {
     });
   } catch (e) {}
   try {
-    const g = await api("GET", `/api/analytics/${encodeURIComponent(slug)}/google?days=28`);
+    const g = await api("GET", `/api/analytics/${encodeURIComponent(slug)}/google?days=${days}`);
     const box = $("#gReports");
     if (box) box.innerHTML = renderGoogleReports(g);
   } catch (e) {
