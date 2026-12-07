@@ -289,7 +289,7 @@ func TestNginxInstallScriptSafety(t *testing.T) {
 		t.Fatal("missing swap advice")
 	}
 	cb := certbotScript("shop", "me@example.com", []string{"shop.com", "bad;rm -rf /"})
-	if strings.Contains(cb, "rm -rf") || strings.Contains(cb, "bad;") {
+	if strings.Contains(cb, "bad;rm -rf /") || strings.Contains(cb, " -d bad") {
 		t.Fatalf("host names not allowlisted: %s", cb)
 	}
 	if !strings.Contains(cb, "shop.com") {

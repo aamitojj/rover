@@ -284,11 +284,15 @@ if ! command -v certbot >/dev/null 2>&1 || ! certbot plugins --text 2>/dev/null 
 fi
 certbot plugins --text | grep -q '^\\* nginx' || { echo "Certbot nginx plugin unavailable." >&2; exit 1; }
 nginx -t
+if grep -E '^[[:space:]]*ssl_certificate[[:space:]]' "$BASE/nginx/default.conf" | grep -v 'ssl-cert-snakeoil.pem' | grep -vF "/rover-$HP_SWITCH_SLUG/fullchain.pem" >/dev/null; then
+  echo "Custom certificate detected; manage it externally or migrate it explicitly. Rover will not replace it." >&2; exit 1
+fi
 # Obtain a named certificate without permanently rewriting the site config.
-certbot certonly --nginx --cert-name %s --agree-tos --non-interactive -m "$EMAIL" --keep-until-expiry --expand%s
+certbot certonly --nginx --cert-name %s --agree-tos --non-interactive -m "$EMAIL" --keep-until-expiry --expand --deploy-hook 'nginx -t && nginx -s reload'%s
 hp_switch_begin
 trap hp_switch_exit EXIT
 hp_conf_install "$BASE/nginx/default.conf"
+grep -Fq "/rover-$HP_SWITCH_SLUG/fullchain.pem" "$BASE/nginx/default.conf" || { echo "Managed certificate not installed in nginx config." >&2; exit 1; }
 hp_reload
 hp_switch_commit
 if command -v systemctl >/dev/null 2>&1; then
