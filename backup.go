@@ -18,8 +18,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
+
+var backupRunMu sync.Mutex
 
 type BackupSettings struct {
 	Every          string `json:"every"` // off | daily | weekly
@@ -74,13 +77,15 @@ func backupNow(c *Config, now time.Time) (string, int64, error) {
 	if err := os.MkdirAll(b.Dir, 0o755); err != nil {
 		return "", 0, fmt.Errorf("cannot create the backup folder %s: %v", b.Dir, err)
 	}
-	name := "rover-backup-" + now.Format("2006-01-02_1504") + ".zip"
+	name := "rover-backup-" + now.UTC().Format("2006-01-02_150405.000000000") + "-" + randHex(4) + ".zip"
 	dst := filepath.Join(b.Dir, name)
 	tmp := dst + ".part"
-	f, err := os.Create(tmp)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", 0, err
 	}
+	defer os.Remove(tmp)
+	defer f.Close()
 	zw := zip.NewWriter(f)
 	root := projectsRoot(c)
 	type meta struct {
@@ -129,12 +134,23 @@ func backupNow(c *Config, now time.Time) (string, int64, error) {
 			return "", 0, err
 		}
 	}
-	js, _ := json.MarshalIndent(map[string]any{"app": "Rover " + Version, "time": now.UTC().Format(time.RFC3339), "server": c.ServerIP, "groups": c.Groups, "projects": list}, "", "  ")
-	if w, err := zw.Create("rover-projects.json"); err == nil {
-		_, _ = w.Write(js)
+	js, err := json.MarshalIndent(map[string]any{"app": "Rover " + Version, "time": now.UTC().Format(time.RFC3339), "server": c.ServerIP, "groups": c.Groups, "projects": list}, "", "  ")
+	if err != nil {
+		return "", 0, err
 	}
-	if w, err := zw.Create("README.txt"); err == nil {
-		_, _ = io.WriteString(w, "Rover backup\r\n\r\nprojects\\<name>\\current  = the live files of each site\r\nprojects\\<name>\\deploys  = deploy history\r\n\r\nTo restore a site: open Rover > Add new project > Drag and drop, and drop the \"current\" folder.\r\nPasswords and tokens are NOT in this file.\r\n")
+	w, err := zw.Create("rover-projects.json")
+	if err != nil {
+		return "", 0, err
+	}
+	if _, err := w.Write(js); err != nil {
+		return "", 0, err
+	}
+	w, err = zw.Create("README.txt")
+	if err != nil {
+		return "", 0, err
+	}
+	if _, err := io.WriteString(w, "Rover backup\r\n\r\nprojects\\<name>\\current  = the live files of each site\r\nprojects\\<name>\\deploys  = deploy history\r\n\r\nTo restore a site: open Rover > Add new project > Drag and drop, and drop the \"current\" folder.\r\nPasswords and tokens are NOT in this file.\r\n"); err != nil {
+		return "", 0, err
 	}
 	if err := zw.Close(); err != nil {
 		f.Close()
@@ -148,7 +164,10 @@ func backupNow(c *Config, now time.Time) (string, int64, error) {
 	if err := os.Rename(tmp, dst); err != nil {
 		return "", 0, err
 	}
-	st, _ := os.Stat(dst)
+	st, err := os.Stat(dst)
+	if err != nil {
+		return "", 0, err
+	}
 	pruneBackups(b.Dir, b.Keep)
 	return dst, st.Size(), nil
 }
@@ -200,6 +219,8 @@ func listBackups(dir string) []map[string]any {
 }
 
 func runBackup(now time.Time) (string, error) {
+	backupRunMu.Lock()
+	defer backupRunMu.Unlock()
 	c := snapshotConfig()
 	p, size, err := backupNow(&c, now)
 	if err == nil && p != "" {
@@ -210,7 +231,7 @@ func runBackup(now time.Time) (string, error) {
 			err = fmt.Errorf("local backup saved, but the cloud copy failed: %w", upErr)
 		}
 	}
-	_ = withConfig(func(c *Config) error {
+	settingsErr := withConfig(func(c *Config) error {
 		b := backupSettings(c)
 		if err != nil {
 			b.LastError = err.Error()
@@ -220,6 +241,9 @@ func runBackup(now time.Time) (string, error) {
 		c.Backup = &b
 		return nil
 	})
+	if settingsErr != nil {
+		err = errors.Join(err, fmt.Errorf("could not save backup status: %w", settingsErr))
+	}
 	return p, err
 }
 
@@ -234,6 +258,7 @@ func backupTick(now time.Time) {
 }
 
 func registerBackupRoutes(mux *http.ServeMux) {
+	registerBackupRestoreRoutes(mux)
 	mux.HandleFunc("GET /api/backup", func(w http.ResponseWriter, r *http.Request) {
 		c := snapshotConfig()
 		b := backupSettings(&c)

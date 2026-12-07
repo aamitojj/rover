@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -67,6 +68,7 @@ func advanceDraft(root string, cp jivCheckpoint, answer string) error {
 	cp.Completed = append(cp.Completed, answer)
 	cp.Remaining = cp.Remaining[1:]
 	cp.Sequence++
+	cp.Failures, cp.LastError, cp.RetryAfter = 0, "", ""
 	if len(cp.Remaining) == 0 {
 		cp.State = "done"
 	}
@@ -105,6 +107,28 @@ func draftWorkerLoop(ctx context.Context) {
 	}
 }
 
+// A failed provider must not monopolise the queue or spin on quota errors.
+func draftRetryDue(cp jivCheckpoint, now time.Time) bool {
+	t, err := time.Parse(time.RFC3339, cp.RetryAfter)
+	return err != nil || !now.Before(t)
+}
+
+func recordDraftFailure(root string, cp jivCheckpoint, reason string, now time.Time) error {
+	latest, err := loadJivCheckpoint(root, cp.Task)
+	if err != nil {
+		return err
+	}
+	if latest.Sequence != cp.Sequence || latest.State != "queued" {
+		return nil // a user action won the race
+	}
+	latest.Sequence++
+	latest.Failures = min(6, max(0, latest.Failures)+1)
+	latest.LastError = reason
+	delay := min(15*time.Minute, 30*time.Second*time.Duration(1<<(latest.Failures-1)))
+	latest.RetryAfter = now.Add(delay).UTC().Format(time.RFC3339)
+	return saveJivCheckpoint(root, latest)
+}
+
 func draftWorkerStep(ctx context.Context) bool {
 	root, err := draftRoot()
 	if err != nil {
@@ -113,7 +137,7 @@ func draftWorkerStep(ctx context.Context) bool {
 	draftMu.Lock()
 	var cp jivCheckpoint
 	for _, candidate := range draftList(root) {
-		if candidate.State == "queued" && len(candidate.Remaining) > 0 && draftActive[candidate.Task] == nil {
+		if candidate.State == "queued" && len(candidate.Remaining) > 0 && draftActive[candidate.Task] == nil && draftRetryDue(candidate, time.Now()) {
 			cp = candidate
 			break
 		}
@@ -160,8 +184,22 @@ func draftWorkerStep(ctx context.Context) bool {
 	}, func(map[string]any) {}, func(answer string, calls []ToolCall) bool {
 		return len(calls) == 0 && len(parseTextActions(answer)) == 0 && strings.TrimSpace(answer) != "" && len(answer) <= 6000 && utf8.ValidString(answer)
 	})
-	if !ok || len(calls) > 0 || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return false
+	}
+	if !ok || len(calls) > 0 {
+		reason := "Eligible AI providers did not return a usable draft. Jiv will retry automatically."
+		if len(eligible) == 0 {
+			reason = "No eligible free AI model is available. Check the local model or free provider settings."
+		}
+		draftMu.Lock()
+		err := recordDraftFailure(root, cp, reason, time.Now())
+		draftMu.Unlock()
+		if err != nil {
+			log.Printf("Jiv draft retry checkpoint: %v", err)
+			return false
+		}
+		return true // another queued task may be ready
 	}
 	draftMu.Lock()
 	defer draftMu.Unlock()
@@ -169,7 +207,11 @@ func draftWorkerStep(ctx context.Context) bool {
 	if err != nil || latest.Sequence != cp.Sequence || latest.State != "queued" {
 		return false
 	}
-	return advanceDraft(root, latest, answer) == nil
+	if err := advanceDraft(root, latest, answer); err != nil {
+		log.Printf("Jiv draft progress could not be saved: %v", err)
+		return false
+	}
+	return true
 }
 
 func registerDraftRoutes(mux *http.ServeMux) {
@@ -249,6 +291,9 @@ func registerDraftRoutes(mux *http.ServeMux) {
 		}
 		cp.Sequence++
 		cp.State = req.State
+		if req.State == "queued" {
+			cp.Failures, cp.LastError, cp.RetryAfter = 0, "", ""
+		}
 		if err := saveJivCheckpoint(root, cp); err != nil {
 			writeErr(w, err)
 			return
