@@ -1,0 +1,23 @@
+# Rover production readiness
+
+A successful CI workflow is a source/build gate, not production certification.
+The current development line is a preview. Do not label it v1.0 Stable before
+the following checks have recorded evidence.
+
+| Gate | Required evidence |
+| --- | --- |
+| Source | Go formatting and vet, race tests, JS syntax, API/static asset/ID audit |
+| Hosting | Real Oracle Linux, Ubuntu and Debian deployments on isolated test sites; SSH reconnect, failed upload, rollback, certificate renewal |
+| Windows | Clean install, in-place update, settings migration, normal and offline installer checks |
+| Jiv | Local inference, provider quota fallback, restart recovery, review gates and long task cancellation |
+| Forms | Actual submission delivery, access controls, spam protection and retention |
+| Security | Credential storage, archive and path handling, session isolation, update signature verification |
+| Performance | Measured memory, CPU and deployment throughput on representative systems |
+
+Record OS, app version, commit SHA, test steps, result and relevant logs for
+each real-world check. Never use a live customer's website or create paid
+cloud resources for validation without explicit approval.
+
+Outstanding feature work includes scheduled deployments, full form collection,
+larger autonomous code tasks and runtime verification. Static SEO findings
+are recommendations, not search engine indexing or Core Web Vitals evidence.

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -11,15 +13,20 @@ import (
 )
 
 type workbenchSEOPage struct {
-	File        string   `json:"file"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Words       int      `json:"words"`
-	H1          int      `json:"h1"`
-	Links       int      `json:"internal_link_candidates"`
-	MissingAlt  int      `json:"missing_alt"`
-	Canonical   bool     `json:"canonical"`
-	Findings    []string `json:"findings"`
+	File         string   `json:"file"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description"`
+	Words        int      `json:"words"`
+	H1           int      `json:"h1"`
+	Links        int      `json:"internal_link_candidates"`
+	MissingAlt   int      `json:"missing_alt"`
+	Canonical    bool     `json:"canonical"`
+	Noindex      bool     `json:"noindex"`
+	CanonicalURL string   `json:"canonical_url,omitempty"`
+	BrokenLinks  []string `json:"broken_internal_links,omitempty"`
+	BodyHash     string   `json:"-"`
+	Hrefs        []string `json:"-"`
+	Findings     []string `json:"findings"`
 }
 
 func seoAttr(n *html.Node, key string) (string, bool) {
@@ -37,6 +44,7 @@ func inspectWorkbenchHTML(r io.Reader, file string) (workbenchSEOPage, error) {
 	if err != nil {
 		return p, err
 	}
+	var bodyText strings.Builder
 	var walk func(*html.Node, bool, bool)
 	walk = func(n *html.Node, body, excluded bool) {
 		if n.Type == html.ElementNode {
@@ -51,6 +59,14 @@ func inspectWorkbenchHTML(r io.Reader, file string) (workbenchSEOPage, error) {
 				}
 			case "meta":
 				name, _ := seoAttr(n, "name")
+				if strings.EqualFold(name, "robots") || strings.EqualFold(name, "googlebot") {
+					content, _ := seoAttr(n, "content")
+					for _, directive := range strings.FieldsFunc(strings.ToLower(content), func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+						if directive == "noindex" || directive == "none" {
+							p.Noindex = true
+						}
+					}
+				}
 				if strings.EqualFold(name, "description") {
 					p.Description, _ = seoAttr(n, "content")
 				}
@@ -59,6 +75,7 @@ func inspectWorkbenchHTML(r io.Reader, file string) (workbenchSEOPage, error) {
 				href, _ := seoAttr(n, "href")
 				if strings.EqualFold(rel, "canonical") && href != "" {
 					p.Canonical = true
+					p.CanonicalURL = seoDisplayURL(href)
 				}
 			case "h1":
 				p.H1++
@@ -70,17 +87,31 @@ func inspectWorkbenchHTML(r io.Reader, file string) (workbenchSEOPage, error) {
 				href, _ := seoAttr(n, "href")
 				if href != "" && !strings.HasPrefix(href, "#") && !strings.HasPrefix(href, "//") && !strings.Contains(href, ":") {
 					p.Links++
+					if len(p.Hrefs) < 1000 {
+						p.Hrefs = append(p.Hrefs, href)
+					}
 				}
 			}
 		}
 		if n.Type == html.TextNode && body && !excluded {
-			p.Words += len(strings.Fields(n.Data))
+			words := strings.Fields(n.Data)
+			p.Words += len(words)
+			if len(words) > 0 {
+				bodyText.WriteString(strings.ToLower(strings.Join(words, " ")))
+				bodyText.WriteByte(' ')
+			}
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			walk(c, body, excluded)
 		}
 	}
 	walk(root, false, false)
+	if p.Words >= 30 {
+		p.BodyHash = fmt.Sprintf("%x", sha256.Sum256([]byte(bodyText.String())))
+	}
+	if p.Noindex {
+		p.Findings = append(p.Findings, "Noindex directive present: verify this is intentional")
+	}
 	if p.Title == "" {
 		p.Findings = append(p.Findings, "Missing title")
 	}
@@ -113,6 +144,7 @@ func apiWorkbenchSEO(w http.ResponseWriter, r *http.Request) {
 	skipped := 0
 	titles := map[string]int{}
 	descriptions := map[string]int{}
+	bodies := map[string]int{}
 	for _, name := range ws.Files.sorted() {
 		ext := strings.ToLower(filepath.Ext(name))
 		if ext != ".html" && ext != ".htm" {
@@ -137,7 +169,7 @@ func apiWorkbenchSEO(w http.ResponseWriter, r *http.Request) {
 			skipped++
 			continue
 		}
-		page, err := inspectWorkbenchHTML(io.LimitReader(f, 1<<20), filepath.ToSlash(filepath.Join(ws.PublishRel, name)))
+		page, err := inspectWorkbenchHTML(io.LimitReader(f, 1<<20), name)
 		f.Close()
 		if err != nil {
 			skipped++
@@ -145,10 +177,21 @@ func apiWorkbenchSEO(w http.ResponseWriter, r *http.Request) {
 		}
 		titles[strings.ToLower(page.Title)]++
 		descriptions[strings.ToLower(page.Description)]++
+		if page.BodyHash != "" {
+			bodies[page.BodyHash]++
+		}
+		page.BrokenLinks = seoMissingLinks(ws.Files, name, page.Hrefs)
+		page.File = filepath.ToSlash(filepath.Join(ws.PublishRel, name))
 		pages = append(pages, page)
 	}
 	for i := range pages {
 		p := &pages[i]
+		if p.BodyHash != "" && bodies[p.BodyHash] > 1 {
+			p.Findings = append(p.Findings, "Identical normalized static body text on multiple sampled pages")
+		}
+		if len(p.BrokenLinks) > 0 {
+			p.Findings = append(p.Findings, "Unresolved local link targets: check redirects and client-side routes")
+		}
 		if p.Title != "" && titles[strings.ToLower(p.Title)] > 1 {
 			p.Findings = append(p.Findings, "Duplicate title within sampled pages")
 		}
@@ -156,5 +199,5 @@ func apiWorkbenchSEO(w http.ResponseWriter, r *http.Request) {
 			p.Findings = append(p.Findings, "Duplicate description within sampled pages")
 		}
 	}
-	writeJSON(w, 200, map[string]any{"pages": pages, "skipped": skipped, "note": "Static heuristic audit, not a Google ranking or AdSense assessment. Short pages may be appropriate; rendered JavaScript content is not measured."})
+	writeJSON(w, 200, map[string]any{"pages": pages, "skipped": skipped, "sitemap": seoSitemapStatus(ws), "note": "Static heuristic audit, not a Google ranking or AdSense assessment. Short pages may be appropriate; rendered JavaScript content is not measured."})
 }
