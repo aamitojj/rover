@@ -403,9 +403,25 @@ func (s *sshState) upload(localPath, remotePath string, progress func(done, tota
 	}
 	pr := &progressReader{r: src, total: st.Size(), cb: progress}
 	if _, err := io.Copy(dst, pr); err != nil {
+		if transientUploadError(err) {
+			s.invalidate(client, fmt.Errorf("archive upload interrupted: %w", err))
+		}
 		return fmt.Errorf("upload: %w", err)
 	}
-	return dst.Close()
+	if err := dst.Close(); err != nil {
+		if transientUploadError(err) {
+			s.invalidate(client, fmt.Errorf("archive upload interrupted: %w", err))
+		}
+		return err
+	}
+	info, err := sc.Stat(remotePath)
+	if err != nil {
+		return fmt.Errorf("verify remote archive size: %w", err)
+	}
+	if info.Size() != st.Size() {
+		return fmt.Errorf("remote archive size mismatch: expected %d, received %d", st.Size(), info.Size())
+	}
+	return nil
 }
 
 type progressReader struct {

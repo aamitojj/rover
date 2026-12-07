@@ -180,7 +180,7 @@ func runnerFor(c *Config, p *ServerProfile) (runner, error) {
 		if err := reconnectSavedSSH(*c); err != nil {
 			return nil, fmt.Errorf("reconnecting to %s: %w", p.Label, err)
 		}
-		return sshRunner{sshS}, nil
+		return activeSSHRunner{expected: *c}, nil
 	}
 	st, err := connectProfile(c, p)
 	if err != nil {
@@ -322,11 +322,25 @@ func deployToTargets(j *Job, c *Config, s *Site, ids []string, tarball string, f
 			}
 			sl.tmp = remoteTmpFor(t.r, s.Slug)
 			last := time.Time{}
-			sl.err = t.r.Upload(tarball, sl.tmp, func(done, total int64) {
+			progress := func(done, total int64) {
 				if time.Since(last) > 3*time.Second || done == total {
 					last = time.Now()
 					j.Logf("[%s] sent %.1f / %.1f MB", sl.label, float64(done)/1e6, float64(total)/1e6)
 				}
+			}
+			sl.err = retryArchiveUpload(func(attempt int) error {
+				if attempt > 0 {
+					j.Logf("[%s] SSH interrupted; retrying the complete archive before publishing.", sl.label)
+					fresh, err := openTarget(c, s, sl.id)
+					if err != nil {
+						return err
+					}
+					if fresh.thisPC || fresh.ID != t.ID || fresh.root != t.root {
+						return errors.New("hosting target changed during retry")
+					}
+					sl.t = fresh
+				}
+				return sl.t.r.Upload(tarball, sl.tmp, progress)
 			})
 		}(sl)
 	}
@@ -453,6 +467,8 @@ func publishOnTarget(ctx context.Context, j *Job, s *Site, t *serverTarget, tmp,
 	}
 	script := releaseScriptOpts(t.base(s.Slug), tmp, release, &site, conf, opts)
 	w := &prefixWriter{j: j, prefix: "[" + t.Label + "] "}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
 	err := t.r.Run(ctx, script, w)
 	w.flush()
 	return err
