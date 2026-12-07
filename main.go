@@ -333,7 +333,10 @@ func routes() http.Handler {
 	mux.HandleFunc("POST /api/ssh/forget-hostkey", func(w http.ResponseWriter, r *http.Request) {
 		sshConnectMu.Lock()
 		defer sshConnectMu.Unlock()
-		_ = withConfig(func(c *Config) error { c.HostKey = ""; return nil })
+		if err := withConfig(func(c *Config) error { c.HostKey = ""; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		sshS.close()
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
@@ -578,7 +581,7 @@ func apiSaveCoolify(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		if req.URL != "" {
 			c.CoolifyURL = req.URL
 		}
@@ -587,7 +590,10 @@ func apiSaveCoolify(w http.ResponseWriter, r *http.Request) {
 		}
 		c.APIViaSSH = req.APIViaSSH
 		return nil
-	})
+	}); err != nil {
+		writeErr(w, err)
+		return
+	}
 	apiCoolifyTest(w, r)
 }
 
@@ -609,7 +615,10 @@ func apiCoolifyTest(w http.ResponseWriter, r *http.Request) {
 	}
 	c := snapshotConfig()
 	if c.ServerUUID == "" && len(srv) > 0 {
-		_ = withConfig(func(c *Config) error { c.ServerUUID = srv[0].UUID; return nil })
+		if err := withConfig(func(c *Config) error { c.ServerUUID = srv[0].UUID; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "version": v, "servers": srv})
 }

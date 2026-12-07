@@ -42,12 +42,16 @@ func applyDomainSpecial(s *Site) (bool, error) {
 			return true, fmt.Errorf("%v: %s", err, strings.TrimSpace(out))
 		}
 	}
-	_ = withConfig(func(c *Config) error {
-		if x := findSite(c, s.Slug); x != nil {
-			x.DomainLive, x.PendingNS = true, nil
+	if err := withConfig(func(c *Config) error {
+		x := findSite(c, s.Slug)
+		if x == nil || x.Domain != s.Domain || x.Server != s.Server || x.IncludeWWW != s.IncludeWWW {
+			return errors.New("project domain or server changed while applying it")
 		}
+		x.DomainLive, x.PendingNS = true, nil
 		return nil
-	})
+	}); err != nil {
+		return true, err
+	}
 	go applyDomainReplicas(s.Slug)
 	return true, nil
 }

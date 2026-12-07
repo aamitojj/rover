@@ -164,12 +164,16 @@ func applyDomainNow(slug string, force bool) (string, error) {
 	if err := api.Deploy(s.AppUUID); err != nil {
 		return "", err
 	}
-	_ = withConfig(func(c *Config) error {
-		if x := findSite(c, slug); x != nil {
-			x.DomainLive, x.PendingNS = true, nil
+	if err := withConfig(func(c *Config) error {
+		x := findSite(c, slug)
+		if x == nil || x.Domain != s.Domain || x.IncludeWWW != s.IncludeWWW {
+			return errors.New("project domain changed while applying it")
 		}
+		x.DomainLive, x.PendingNS = true, nil
 		return nil
-	})
+	}); err != nil {
+		return "", err
+	}
 	return domains, nil
 }
 
@@ -443,7 +447,10 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("DELETE /api/notices", func(w http.ResponseWriter, r *http.Request) {
-		_ = withConfig(func(c *Config) error { c.Notices = nil; return nil })
+		if err := withConfig(func(c *Config) error { c.Notices = nil; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/background", func(w http.ResponseWriter, r *http.Request) {
@@ -454,7 +461,10 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		_ = withConfig(func(c *Config) error { c.BackgroundChecks = &req.Enabled; return nil })
+		if err := withConfig(func(c *Config) error { c.BackgroundChecks = &req.Enabled; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	// Coolify admin login created by Rover (shown only on request, local UI only).
@@ -484,11 +494,17 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		_ = withConfig(func(c *Config) error { c.CloudflareToken = enc; return nil })
+		if err := withConfig(func(c *Config) error { c.CloudflareToken = enc; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("DELETE /api/cloudflare", func(w http.ResponseWriter, r *http.Request) {
-		_ = withConfig(func(c *Config) error { c.CloudflareToken = ""; return nil })
+		if err := withConfig(func(c *Config) error { c.CloudflareToken = ""; return nil }); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("GET /api/dns/host", func(w http.ResponseWriter, r *http.Request) {

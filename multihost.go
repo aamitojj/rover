@@ -389,7 +389,10 @@ func deployToTargets(j *Job, c *Config, s *Site, ids []string, tarball string, f
 			pe.Reasons[sl.id] = shortErr(sl.err)
 		}
 	}
-	recordReplicas(s.Slug, results, release, anyLive && !resync)
+	if err := recordReplicas(s.Slug, results, release, anyLive && !resync); err != nil {
+		j.Logf("Remote deployment results: %d switched, %d failed.", len(pe.Live), len(pe.Failed))
+		return fmt.Errorf("deployment results could not be saved locally: %w", err)
+	}
 	if len(pe.Failed) > 0 {
 		return pe
 	}
@@ -421,12 +424,12 @@ func slots2results[T any](xs []T, f func(T) (string, error)) []targetResult {
 
 // recordReplicas saves each server's outcome; with setLive the project's
 // release moves to the new one.
-func recordReplicas(slug string, res []targetResult, release string, setLive bool) {
+func recordReplicas(slug string, res []targetResult, release string, setLive bool) error {
 	now := time.Now().Format(time.RFC3339)
-	_ = withConfig(func(c *Config) error {
+	return withConfig(func(c *Config) error {
 		s := findSite(c, slug)
 		if s == nil {
-			return nil
+			return errors.New("project removed before saving hosting results")
 		}
 		if s.Replicas == nil {
 			s.Replicas = map[string]*Replica{}
@@ -601,7 +604,9 @@ func activateAll(slug, release string) error {
 			bad = append(bad, fmt.Sprintf("%s: %s", serverLabel(&c, id), shortErr(errs[i])))
 		}
 	}
-	recordReplicas(slug, res, release, len(bad) < len(ids))
+	if err := recordReplicas(slug, res, release, len(bad) < len(ids)); err != nil {
+		return fmt.Errorf("rollback ran on remote servers, but local state could not be saved: %w", err)
+	}
 	if len(bad) > 0 {
 		return fmt.Errorf("switched on %d of %d servers. Not switched: %s", len(ids)-len(bad), len(ids), strings.Join(bad, "; "))
 	}

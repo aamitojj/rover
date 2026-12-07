@@ -18,11 +18,7 @@ func TestDirectServingRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	inc := filepath.Join(dir, "dilreet-shop.conf")
-	for p, data := range map[string]string{
-		filepath.Join(base, "nginx", "default.conf"): "config",
-		inc:                                          "include " + base + "/nginx/default.conf;\n",
-		filepath.Join(dir, "nginx"):                  "#!/bin/sh\nexit 0\n",
-	} {
+	for p, data := range map[string]string{filepath.Join(base, "nginx", "default.conf"): "config", inc: "include " + base + "/nginx/default.conf;\n", filepath.Join(dir, "nginx"): "#!/bin/sh\nexit 0\n"} {
 		if err := os.WriteFile(p, []byte(data), 0o755); err != nil {
 			t.Fatal(err)
 		}

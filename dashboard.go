@@ -75,6 +75,9 @@ func appStatuses(c *Config) (map[string]CApp, string) {
 }
 
 func siteStatus(s *Site, status map[string]CApp, apiErr string) string {
+	if s.Disabled {
+		return "stopped (disabled)"
+	}
 	if a, ok := status[s.AppUUID]; ok {
 		return a.Status
 	}
@@ -133,14 +136,14 @@ func setupChecklist(c *Config) []SetupItem {
 func attentionItems(c *Config, status map[string]CApp, apiErr string, health map[string]HealthResult, connected bool, now time.Time) []Attention {
 	var out []Attention
 	if c.ServerIP != "" && !connected {
-		out = append(out, Attention{Level: "warn", Title: "Not connected to your server", Text: "Rover cannot reach your server right now, so deploys and restarts will wait.", Fix: &Fix{Label: "Connect", Kind: "reconnect"}})
+		out = append(out, Attention{Level: "warn", Title: "Not connected to your server", Text: "The SSH session is disconnected. The server itself may still be online.", Fix: &Fix{Label: "Connect", Kind: "reconnect"}})
 	}
 	if dashboardEngine(c) == "Coolify" && c.ServerIP != "" && apiErr != "" && apiErr != "no server yet" {
 		out = append(out, Attention{Level: "warn", Title: "Hosting tools are not answering", Text: "Coolify did not reply: " + apiErr, Fix: &Fix{Label: "Open server settings", Kind: "href", Href: "#/settings/server"}})
 	}
 	warn := sslWarnDays(c)
 	for _, s := range c.Sites {
-		if s.Archived {
+		if s.Archived || s.Disabled {
 			continue
 		}
 		base := Attention{Slug: s.Slug, Name: s.Name}

@@ -35,7 +35,9 @@ async function api(method, path, body, opts) {
   else if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
   const r = await fetch(path, opt);
   let data = {};
-  try { data = await r.json(); } catch (e) {}
+  try { data = await r.json(); } catch (e) {
+    if (r.ok) throw new Error("Rover returned an invalid API response (HTTP " + r.status + ").");
+  }
   if (r.status === 401) throw new Error("Session expired. Close and reopen Rover.");
   if (!r.ok) { const e = new Error(data.error || ("HTTP " + r.status)); e.status = r.status; e.data = data; throw e; }
   return data;

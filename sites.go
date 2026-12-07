@@ -353,13 +353,17 @@ func deploySiteJobX(j *Job, slug, tarball string, files int, size int64, conf st
 	if err := runRemote(ctx, script, j); err != nil {
 		return err
 	}
-	_ = withConfig(func(c *Config) error {
-		if s := findSite(c, slug); s != nil {
-			s.LastDeploy = time.Now().Format(time.RFC3339)
-			s.Release = release
+	if err := withConfig(func(c *Config) error {
+		s := findSite(c, slug)
+		if s == nil {
+			return errors.New("project removed during publishing")
 		}
+		s.LastDeploy = time.Now().Format(time.RFC3339)
+		s.Release = release
 		return nil
-	})
+	}); err != nil {
+		return fmt.Errorf("remote release switched, but local state could not be saved: %w", err)
+	}
 	if !site.ConfMount && site.AppUUID != "" {
 		j.Logf("This site was created with Rover 0.1: adding the rules mount (%s/nginx -> /etc/nginx/conf.d) so _redirects/_headers work...", siteDir(slug))
 		api, err := newCoolify()
@@ -627,6 +631,7 @@ func provisionDirectSite(j *Job, c *Config, p *ServerProfile, old *Site, name, s
 		*site = *old
 		site.Server = p.ID
 		site.ProjectUUID, site.AppUUID, site.Release = "", "", ""
+		site.LastDeploy = ""
 		site.ConfMount = false
 		site.DomainLive, site.HTTPSActive = false, false
 	}

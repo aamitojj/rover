@@ -362,6 +362,9 @@ func moveSiteJob(j *Job, slug, target string) error {
 	if s == nil {
 		return errors.New("project not found")
 	}
+	if s.Disabled || multiServer(s) {
+		return errors.New("enable the project and remove extra replicas before moving it")
+	}
 	j.Step(1)
 	if err := provisionSite(j, s.Name, slug, true); err != nil {
 		return err
@@ -382,7 +385,7 @@ func moveSiteJob(j *Job, slug, target string) error {
 	if d := lastDeployOf(&c, s); d != nil {
 		j.Logf("Publishing deploy %s from this PC...", d.ID)
 		if err := republishDeploy(j, s, d); err != nil {
-			j.Logf("Could not publish it automatically (%v). Open the Deploys tab and click Publish.", err)
+			return fmt.Errorf("project created on target, but automatic publishing failed; use the Deploys tab to retry: %w", err)
 		}
 	} else {
 		j.Logf("No saved deploy yet; drop your files on the project to publish them.")
