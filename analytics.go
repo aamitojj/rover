@@ -64,7 +64,11 @@ func analyticsDir(site string) string {
 	return filepath.Join(d, "analytics", site)
 }
 
+var saltMu sync.Mutex
+
 func dailySalt(day string) string {
+	saltMu.Lock()
+	defer saltMu.Unlock()
 	c := snapshotConfig()
 	base := c.Analytics
 	secretSalt := ""
@@ -73,19 +77,26 @@ func dailySalt(day string) string {
 	}
 	if secretSalt == "" {
 		b := make([]byte, 16)
-		_, _ = rand.Read(b)
+		if _, err := rand.Read(b); err != nil {
+			return ""
+		}
 		secretSalt = hex.EncodeToString(b)
 		enc, err := protectString(secretSalt)
-		if err == nil {
-			_ = withConfig(func(c *Config) error {
-				if c.Analytics == nil {
-					c.Analytics = &AnalyticsSettings{Enabled: true, RetentionDays: 90, BotFilter: true}
-				}
-				if c.Analytics.Salt == "" {
-					c.Analytics.Salt = enc
-				}
-				return nil
-			})
+		if err != nil {
+			return ""
+		}
+		if err := withConfig(func(c *Config) error {
+			if c.Analytics == nil {
+				c.Analytics = &AnalyticsSettings{Enabled: true, RetentionDays: 90, BotFilter: true}
+			}
+			if c.Analytics.Salt != "" {
+				return fmt.Errorf("existing analytics salt could not be decrypted")
+			}
+			c.Analytics.Salt = enc
+			return nil
+		}); err != nil {
+			log.Print("Rover analytics could not initialise its visitor salt")
+			return ""
 		}
 	}
 	sum := sha256.Sum256([]byte(secretSalt + "|" + day))
@@ -93,7 +104,11 @@ func dailySalt(day string) string {
 }
 
 func uniqueHash(day, ip, ua string) string {
-	sum := sha256.Sum256([]byte(dailySalt(day) + "|" + ip + "|" + ua))
+	salt := dailySalt(day)
+	if salt == "" {
+		return "" // never hash an address with a missing privacy salt
+	}
+	sum := sha256.Sum256([]byte(salt + "|" + ip + "|" + ua))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -153,7 +168,7 @@ func clientIP(r *http.Request) string {
 var analyticsMu sync.Mutex
 
 func recordEvent(ev analyticsEvent) error {
-	if ev.Site == "" || ev.Day == "" {
+	if _, err := time.Parse("2006-01-02", ev.Day); !validSlug(ev.Site) || err != nil {
 		return fmt.Errorf("incomplete event")
 	}
 	ev.Path = analyticsPath(ev.Path)
@@ -185,8 +200,11 @@ func pruneAnalytics(site string, keepDays int) {
 		return
 	}
 	for _, e := range ents {
+		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
 		name := strings.TrimSuffix(e.Name(), ".jsonl")
-		if name < cut {
+		if _, err := time.Parse("2006-01-02", name); err == nil && name < cut {
 			_ = os.Remove(filepath.Join(analyticsDir(site), e.Name()))
 		}
 	}
