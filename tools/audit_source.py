@@ -52,4 +52,4 @@ for p in go + js:
             print(f"  {p.relative_to(root)}:{i}: {line.strip()[:160]}")
 
 print("Coverage limitation: dynamic routes, DOM interaction, runtime credentials, and prose require separate review.")
-sys.exit(1 if missing_assets else 0)
+sys.exit(1 if missing_assets or unmatched else 0)

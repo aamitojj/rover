@@ -398,16 +398,20 @@ func moveSiteJob(j *Job, slug, target string) error {
 	if err := provisionSite(j, s.Name, slug, true); err != nil {
 		return err
 	}
-	_ = withConfig(func(c *Config) error {
-		if x := findSite(c, slug); x != nil {
-			x.Server = target
-			x.Release, x.LastDeploy = "", ""
-			if x.Domain != "" {
-				x.DomainLive, x.HTTPSActive = false, false
-			}
+	if err := withConfig(func(c *Config) error {
+		x := findSite(c, slug)
+		if x == nil {
+			return errors.New("project removed during migration")
+		}
+		x.Server = target
+		x.Release, x.LastDeploy = "", ""
+		if x.Domain != "" {
+			x.DomainLive, x.HTTPSActive = false, false
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
 	j.Step(2)
 	c = snapshotConfig()
 	s = findSite(&c, slug)

@@ -1860,13 +1860,18 @@ async function setGit(el) {
 function setUpdates(el) {
   el.innerHTML = `<div class="card"><h2>Rover</h2><p>You have version <b>${esc(ov.version)}</b>. <span id="uRes"></span></p>
       <div class="row"><button id="uCheck">Check for updates</button><button id="uApply" class="primary hidden">Update now</button></div>
-      <details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Update source</summary><div class="row" style="margin-top:8px"><input id="uMan" value="${esc(state.manifest_url || "")}" style="flex:1" aria-label="Update manifest URL"><button id="uSave" class="sm">Save</button></div><p class="hint">An https link to a JSON manifest (GitHub Releases works). Updates are verified with SHA-256 before installing.</p></details><div id="uJob"></div></div>
+      <details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Update source</summary><div class="row" style="margin-top:8px"><input id="uMan" value="${esc(state.update_repo || "")}" style="flex:1" aria-label="GitHub update repository"><button id="uSave" class="sm">Save</button></div><p class="hint">The GitHub repository in owner/name format. Updates are verified with SHA-256 before installing.</p></details><div id="uJob"></div></div>
     <div class="card"><h2>Hosting engine (Coolify)</h2><p>Installed: <b id="kVer">&ndash;</b> &middot; Latest: <b id="kLat">&ndash;</b></p><div class="row"><button id="kCheck">Check</button><button id="kUp" class="primary">Update Coolify</button></div><p class="hint">Websites keep running during the update; only the dashboard is unavailable for about a minute.</p><div id="kJob"></div></div>`;
-  $("#uSave").onclick = (e) => busy(e.target, async () => { await api("POST", "/api/settings", { manifest_url: $("#uMan").value }); toast("Saved", "success"); });
+  $("#uSave").onclick = (e) => busy(e.target, async () => { await api("POST", "/api/update/settings", { repo: $("#uMan").value }); toast("Saved", "success"); });
   $("#uCheck").onclick = (e) => busy(e.target, async () => {
     const r = await api("GET", "/api/update/check");
-    $("#uRes").innerHTML = r.newer ? `<span class="badge info">Version ${esc(r.manifest.version)} is available</span> ${esc(r.manifest.notes || "")}` : `<span class="badge ok">You're up to date</span>`;
-    $("#uApply").classList.toggle("hidden", !r.newer);
+    if (r.error || r.offline || r.no_releases) {
+      $("#uRes").textContent = r.error || "No release information available.";
+      $("#uApply").classList.add("hidden");
+      return;
+    }
+    $("#uRes").innerHTML = r.newer ? `<span class="badge info">Version ${esc(r.latest)} is available</span> ${esc(r.notes || "")}` : `<span class="badge ok">You're up to date</span>`;
+    $("#uApply").classList.toggle("hidden", !r.newer || !r.kind);
   });
   $("#uApply").onclick = async (e) => {
     if (!await confirmBox("Update Rover now?", "Rover downloads the new version, verifies it, and restarts.", "Update")) return;

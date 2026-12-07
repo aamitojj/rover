@@ -482,6 +482,9 @@ func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
 	if site == nil {
 		return errors.New("unknown site")
 	}
+	if !validSlug(slug) {
+		return errors.New("invalid project id")
+	}
 	if multiServer(site) {
 		return errors.New("remove extra hosting replicas before deleting this project")
 	}
@@ -515,20 +518,20 @@ func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
 			time.Sleep(3 * time.Second)
 		}
 		if lastErr != nil {
-			j.Logf("  WARNING: could not delete the project yet (%v). Delete it later in the Coolify dashboard.", lastErr)
+			return fmt.Errorf("Coolify application deletion started, but project removal failed; retry: %w", lastErr)
 		}
 	}
 	if !keepFiles {
 		if sshS.connected() {
 			j.Logf("Removing files %s on the server...", siteDir(slug))
 			if out, err := runRemoteOutput(context.Background(), "rm -rf -- "+shellQuote(siteDir(slug))); err != nil {
-				j.Logf("  WARNING: %v %s", err, out)
+				return fmt.Errorf("project removal incomplete; remote files were not confirmed deleted: %w: %s", err, out)
 			}
 		} else {
-			j.Logf("Not connected over SSH: files in %s were left on the server.", siteDir(slug))
+			return errors.New("project removal incomplete: reconnect SSH to remove the requested files, or retry with Keep files")
 		}
 	}
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		out := c.Sites[:0]
 		for _, s := range c.Sites {
 			if s.Slug != slug {
@@ -537,7 +540,9 @@ func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
 		}
 		c.Sites = out
 		return nil
-	})
+	}); err != nil {
+		return fmt.Errorf("remote removal completed but local configuration could not be saved: %w", err)
+	}
 	j.Logf("Site %q removed from Rover.", slug)
 	return nil
 }

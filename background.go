@@ -438,12 +438,15 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"notices": out})
 	})
 	mux.HandleFunc("POST /api/notices/read", func(w http.ResponseWriter, r *http.Request) {
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			for i := range c.Notices {
 				c.Notices[i].Read = true
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("DELETE /api/notices", func(w http.ResponseWriter, r *http.Request) {
