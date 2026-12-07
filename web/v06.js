@@ -532,12 +532,24 @@ function updateDialog(i) {
   });
 }
 function waitForRestart() {
-  let n = 0;
-  const t = setInterval(async () => {
-    n++;
-    try { const r = await fetch("/api/update/status", { headers: { "X-Rover": "1" } }); if (r.ok) { const x = await r.json(); if (x.current !== (upd && upd.current)) { clearInterval(t); location.reload(); } } } catch (e) {}
-    if (n > 90) clearInterval(t);
-  }, 2000);
+  const old = upd && upd.current;
+  const deadline = Date.now() + 180000;
+  const tick = async () => {
+    try {
+      const r = await fetch("/api/update/status", { headers: { "X-Rover": "1" }, signal: AbortSignal.timeout(5000) });
+      if (r.status === 401) {
+        toast("Rover restarted or its session expired. Reopen Rover to verify the installed version.", "warn");
+        return;
+      }
+      if (r.ok) {
+        const x = await r.json();
+        if (x.current && x.current !== old) { location.reload(); return; }
+      }
+    } catch (e) { /* Temporary network loss is expected while the app restarts. */ }
+    if (Date.now() < deadline) setTimeout(tick, 2000);
+    else toast("The update restart could not be verified. Reopen Rover and check its version.", "warn");
+  };
+  setTimeout(tick, 2000);
 }
 setUpdates = async function (el) {
   el.innerHTML = `<div class="card"><h2>Rover updates</h2><p>You have version <b>${esc(ov.version)}</b>. <span id="uRes" class="muted small">Loading&hellip;</span></p>

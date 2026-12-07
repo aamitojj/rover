@@ -108,7 +108,11 @@ route(/^\/analytics(?:\/([a-z0-9-]+)(?:\/(7|28|90))?)?$/, async (slug, range) =>
   const days = Number(range) || 28;
   
   let sites = [];
-  try { const st = await api("GET", "/api/sites"); sites = st.sites || st || []; } catch (e) {}
+  try { const st = await api("GET", "/api/sites"); sites = st.sites || st || []; } catch (e) {
+    const view = $("#view");
+    if (view) view.innerHTML = `<p class="muted">Project list could not be loaded: ${esc(e.message || e)}</p>`;
+    return;
+  }
   if (!Array.isArray(sites)) sites = [];
   slug = slug || (sites[0] && (sites[0].slug || sites[0].Slug));
   const v = $("#view");
@@ -230,7 +234,10 @@ route(/^\/analytics(?:\/([a-z0-9-]+)(?:\/(7|28|90))?)?$/, async (slug, range) =>
       toast(r.mmdb && r.mmdb.ok ? "Database opened" : "Path saved", "success");
       rerender();
     });
-  } catch (e) {}
+  } catch (e) {
+    const status = $("#mmdbStatus");
+    if (status) status.textContent = "Analytics settings could not be loaded: " + (e.message || e);
+  }
   try {
     const g = await api("GET", `/api/analytics/${encodeURIComponent(slug)}/google?days=${days}`);
     const box = $("#gReports");

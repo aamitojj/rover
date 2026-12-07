@@ -196,14 +196,14 @@ async function refreshOverview() {
         if (lastNotice) fresh.slice(0, 3).forEach(x => toast(x.text, x.level === "warn" ? "warn" : x.level === "success" ? "success" : ""));
         lastNotice = fresh[0].id;
       }
-    } catch (e) {}
+    } catch (e) { console.debug("Notification refresh unavailable; next poll will retry."); }
   }
 }
 
 // reconnect: managed key first (no password needed), otherwise ask.
 async function reconnect(btn) {
   if (ov.managed_key || ov.uses_key_file) {
-    try { await busy(btn, async () => { await api("POST", "/api/ssh/connect", { password: "", passphrase: "" }); }); await refreshOverview(); if (ov.ssh_connected) { toast("Connected", "success"); rerender(); return; } } catch (e) {}
+    try { await busy(btn, async () => { await api("POST", "/api/ssh/connect", { password: "", passphrase: "" }); }); await refreshOverview(); if (ov.ssh_connected) { toast("Connected", "success"); rerender(); return; } } catch (e) { toast("Saved-key connection did not succeed. Review the connection details or enter credentials.", "warn"); }
   }
   const ok = await modal(`<h2>Connect to ${esc(ov.server_ip)}</h2><p class="muted small">Your password is used for this session only. It is never saved.</p>
     <div class="field"><label for="rpw">SSH password <span class="muted">(or sudo password)</span></label><input id="rpw" type="password" autocomplete="off" autofocus></div>
@@ -885,7 +885,7 @@ function showExternal(href) {
 }
 window.addEventListener("message", (e) => {
   const fr = $("#pFrame");
-  if (!previewOrigin || e.origin !== previewOrigin || e.source !== fr.contentWindow) return;
+  if (!fr || !previewOrigin || e.origin !== previewOrigin || e.source !== fr.contentWindow) return;
   const d = e.data || {};
   if (d.type === "hp-nav" && typeof d.href === "string") {
     try { const u = new URL(d.href); if (u.origin === previewOrigin) { lastNav = u.pathname + u.search + u.hash; if (document.activeElement !== $("#bAddr")) $("#bAddr").value = lastNav; } } catch (x) {}
@@ -946,7 +946,10 @@ async function pollLog() {
     if (!r.active || !test || r.id !== id) return;
     if (r.events.length) { logItems = logItems.concat(r.events).slice(-1000); logFrom = r.last; renderLog(); }
     $("#logCounts").textContent = `${r.errors} error(s), ${r.warnings} warning(s)`;
-  } catch (e) {}
+  } catch (e) {
+    const status = $("#logCounts");
+    if (status) status.textContent = "Log refresh unavailable; retrying…";
+  }
   if (onTesting()) logTimer = setTimeout(pollLog, 1000);
 }
 function logFilter() { return $("input[name=logf]:checked").value; }
