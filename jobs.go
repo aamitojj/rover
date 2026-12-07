@@ -19,6 +19,7 @@ type Job struct {
 	err     string
 	started time.Time
 	partial string
+	logBase int
 	// progress is 0-100, or -1 when unknown; stage is a short friendly label.
 	progress       int
 	stage          string
@@ -81,7 +82,9 @@ func (j *Job) Logf(format string, a ...any) {
 func (j *Job) addLine(s string) {
 	j.mu.Lock()
 	if len(j.lines) >= maxJobLines {
-		j.lines = j.lines[len(j.lines)-maxJobLines/2:]
+		dropped := len(j.lines) - maxJobLines/2
+		j.logBase += dropped
+		j.lines = append([]string(nil), j.lines[dropped:]...)
 	}
 	j.lines = append(j.lines, s)
 	cb := j.onLine
@@ -175,7 +178,9 @@ func (j *Job) Write(p []byte) (int, error) {
 	for i, l := range lines {
 		lines[i] = stripANSI(l)
 		if len(j.lines) >= maxJobLines {
-			j.lines = j.lines[len(j.lines)-maxJobLines/2:]
+			dropped := len(j.lines) - maxJobLines/2
+			j.logBase += dropped
+			j.lines = append([]string(nil), j.lines[dropped:]...)
 		}
 		j.lines = append(j.lines, lines[i])
 	}
@@ -221,11 +226,11 @@ func (j *Job) finish(err error) {
 func (j *Job) snapshot(from int) map[string]any {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if from < 0 || from > len(j.lines) {
-		from = 0
+	if from < j.logBase || from > j.logBase+len(j.lines) {
+		from = j.logBase
 	}
-	out := append([]string(nil), j.lines[from:]...)
-	return map[string]any{"id": j.ID, "kind": j.Kind, "lines": out, "next": len(j.lines), "done": j.done, "error": j.err,
+	out := append([]string(nil), j.lines[from-j.logBase:]...)
+	return map[string]any{"id": j.ID, "kind": j.Kind, "lines": out, "next": j.logBase + len(j.lines), "done": j.done, "error": j.err,
 		"progress": j.progress, "stage": j.stage, "steps": j.steps, "step": j.stepIdx, "started": j.started, "result": j.result}
 }
 

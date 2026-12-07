@@ -23,3 +23,17 @@ func TestConcurrentJobLogWrites(t *testing.T) {
 		t.Fatal("negative limit should return no lines")
 	}
 }
+
+func TestJobLogCursorAfterTruncation(t *testing.T) {
+	j := &Job{}
+	for i := 0; i < maxJobLines; i++ {
+		j.Logf("old")
+	}
+	before := j.snapshot(0)["next"].(int)
+	j.Logf("new")
+	got := j.snapshot(before)
+	lines := got["lines"].([]string)
+	if len(lines) != 1 || lines[0] != "new" || got["next"].(int) != before+1 {
+		t.Fatalf("incremental cursor skipped or repeated lines: %v", lines)
+	}
+}
