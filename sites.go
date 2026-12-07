@@ -198,6 +198,9 @@ echo ok`, shellQuote(siteDir(slug)), placeholderHTML, defaultNginxConf(), "HPCON
 // deployWorkspace publishes exactly the tested files of ws plus the nginx
 // config generated from its rules.
 func deployWorkspace(j *Job, slug string, ws *Workspace) error {
+	if ws.unpackFailed {
+		return errors.New("upload was incomplete or contains duplicate files; correct the archive before saving or publishing")
+	}
 	if s, err := siteOr404(slug); err == nil && s.Disabled && !ws.draft {
 		return errors.New("project is disabled; enable it before publishing")
 	}

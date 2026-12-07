@@ -86,6 +86,8 @@ type Workspace struct {
 	draft     bool   // v0.6: save as a draft deploy on this PC; do not publish
 	auto      bool   // v0.6: started by a watched folder or Git auto-deploy
 	buildCmd  string // v0.6: "npm run <script>" from the project settings
+
+	unpackFailed bool // incomplete snapshots must not be published
 }
 
 func (w *Workspace) Close() {
@@ -111,8 +113,8 @@ func newWorkspace(entries []srcEntry, source string) (*Workspace, error) {
 	}
 	var total int64
 	for _, e := range entries {
-		if e.Size < 0 {
-			return nil, fmt.Errorf("bad size for %s", e.Path)
+		if e.Size < 0 || e.Size > maxSiteBytes-total {
+			return nil, fmt.Errorf("invalid size or site exceeds upload limit at %s", e.Path)
 		}
 		total += e.Size
 	}
@@ -136,7 +138,9 @@ func newWorkspace(entries []srcEntry, source string) (*Workspace, error) {
 	seenLower := map[string]string{}
 	for _, e := range entries {
 		if prev, dup := seenLower[strings.ToLower(e.Path)]; dup {
+			w.unpackFailed = true
 			if prev == e.Path {
+				w.issue("fail", e.Path, "Duplicate archive path; one copy was skipped.", "Remove the duplicate and upload again.")
 				continue
 			}
 			w.issue("fail", e.Path, fmt.Sprintf("%s and %s differ only in upper/lower case. Windows can only keep one of them, so %s was skipped here.", prev, e.Path, e.Path), "Rename one of the files; links should use one consistent spelling.")
@@ -144,6 +148,7 @@ func newWorkspace(entries []srcEntry, source string) (*Workspace, error) {
 		}
 		seenLower[strings.ToLower(e.Path)] = e.Path
 		if err := w.extractOne(e); err != nil {
+			w.unpackFailed = true
 			w.issue("fail", e.Path, fmt.Sprintf("%s could not be unpacked on this PC (%v), so it is missing from the test and from 'Deploy this version'.", e.Path, err), "Rename the file (Windows forbids names like con, aux, nul and characters like : * ? \" < > |).")
 		}
 	}
@@ -157,6 +162,9 @@ func newWorkspace(entries []srcEntry, source string) (*Workspace, error) {
 }
 
 func (w *Workspace) extractOne(e srcEntry) error {
+	if !restorePathOK(e.Path) {
+		return errors.New("unsafe or Windows-incompatible file path")
+	}
 	dst := filepath.Join(w.Root, filepath.FromSlash(e.Path))
 	if rel, err := filepath.Rel(w.Root, dst); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return errors.New("path escapes the workspace")

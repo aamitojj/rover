@@ -815,12 +815,14 @@ func siteUpload(w http.ResponseWriter, r *http.Request) (*Workspace, error) {
 
 func apiDeploy(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	if _, err := siteOr404(slug); err != nil {
+	s, err := siteOr404(slug)
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	if !sshS.connected() {
-		writeErr(w, errNotConnected)
+	draft := r.URL.Query().Get("draft") == "1"
+	if err := checkDeploymentConnection(s, draft); err != nil {
+		writeErr(w, err)
 		return
 	}
 	ws, err := siteUpload(w, r)
@@ -828,13 +830,13 @@ func apiDeploy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	ws.draft = r.URL.Query().Get("draft") == "1"
+	ws.draft = draft
 	if ws.LocalPath != "" {
 		rememberFolder(ws.LocalPath)
 	}
 	j := newJob("deploy", func(j *Job) error {
+		defer ws.Close()
 		return withSiteLock(slug, func() error {
-			defer ws.Close()
 			rep := runChecks(ws)
 			j.Logf("Checks: %d passed, %d warnings, %d failed (open App Testing for details and a live preview).", rep.Counts["pass"], rep.Counts["warn"], rep.Counts["fail"])
 			return deployWorkspace(j, slug, ws)

@@ -563,9 +563,9 @@ func verifySumsSignature(ctx context.Context, r *ghRelease, sums []byte) error {
 	if _, err := download(ctx, sa.URL, 4096, &buf); err != nil {
 		return fmt.Errorf("download the signature: %w", err)
 	}
-	sig := bytes.TrimSpace(buf.Bytes())
+	sig := buf.Bytes()
 	if len(sig) != ed25519.SignatureSize {
-		if d, err := base64.StdEncoding.DecodeString(string(sig)); err == nil {
+		if d, err := base64.StdEncoding.DecodeString(string(bytes.TrimSpace(sig))); err == nil {
 			sig = d
 		}
 	}
@@ -582,23 +582,33 @@ func downloadVerified(ctx context.Context, j *Job, r *ghRelease, a *ghAsset, pat
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	f, err := os.CreateTemp(filepath.Dir(path), ".rover-update-*")
 	if err != nil {
 		return fmt.Errorf("cannot save the download (%s): %w", path, err)
 	}
+	defer os.Remove(f.Name())
 	h := sha256.New()
 	pw := &progressWriter{j: j, total: a.Size}
 	n, err := download(ctx, a.URL, 500<<20, io.MultiWriter(f, h, pw))
-	f.Close()
-	if err != nil {
-		os.Remove(path)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
 	j.Logf("Downloaded %.1f MB, sha256 %s", float64(n)/1e6, sum)
 	if sum != want {
-		os.Remove(path)
 		return fmt.Errorf("checksum mismatch: SHA256SUMS.txt says %s. The update was NOT installed", want)
+	}
+	if a.Size > 0 && n != a.Size {
+		return errors.New("download size differs from the release metadata")
+	}
+	if err := os.Chmod(f.Name(), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
 	}
 	j.Logf("Checksum matches SHA256SUMS.txt.")
 	return nil
@@ -658,7 +668,9 @@ func updateJob(want string) func(j *Job) error {
 		if err != nil {
 			return err
 		}
-		exe, _ = filepath.EvalSymlinks(exe)
+		if resolved, e := filepath.EvalSymlinks(exe); e == nil {
+			exe = resolved
+		}
 		var path string
 		if kind == "installer" {
 			path = filepath.Join(os.TempDir(), "Rover-Setup-"+safeVer(r.version())+".exe")

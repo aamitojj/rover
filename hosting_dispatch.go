@@ -21,6 +21,19 @@ func resolvedHostingIDs(c *Config, s *Site) []string {
 	return siteServerIDs(&copy)
 }
 
+// Target-specific deployment handles its own reconnect and local hosting.
+func deploymentNeedsActiveSSH(c *Config, s *Site, draft bool) bool {
+	return !draft && !useTargetDeployment(c, s)
+}
+
+func checkDeploymentConnection(s *Site, draft bool) error {
+	c := snapshotConfig()
+	if deploymentNeedsActiveSSH(&c, s, draft) && !sshS.connected() {
+		return errNotConnected
+	}
+	return nil
+}
+
 func restartHostedSite(s *Site) error {
 	c := snapshotConfig()
 	p := hostingProfile(&c, s)
