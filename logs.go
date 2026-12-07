@@ -4,6 +4,7 @@ package main
 // over SSH with "docker logs". No tracking code is added to the site.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -187,6 +188,22 @@ func refHost(r string) string {
 var uuidRe = regexp.MustCompile(`^[A-Za-z0-9_-]{4,64}$`)
 
 func fetchSiteLog(ctx context.Context, s *Site, lines int) (string, error) {
+	c := snapshotConfig()
+	if p := hostingProfile(&c, s); p != nil && p.Engine == "lite" {
+		if !validSlug(s.Slug) {
+			return "", errors.New("invalid project id")
+		}
+		r, err := runnerFor(&c, p)
+		if err != nil {
+			return "", err
+		}
+		var out bytes.Buffer
+		err = r.Run(ctx, directLogScript(siteDir(s.Slug), lines), &out)
+		if err != nil {
+			return "", errors.New("could not read project logs: " + err.Error() + ": " + strings.TrimSpace(out.String()))
+		}
+		return out.String(), nil
+	}
 	if !sshS.connected() {
 		return "", errNotConnected
 	}

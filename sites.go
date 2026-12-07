@@ -467,6 +467,12 @@ func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
 	if site == nil {
 		return errors.New("unknown site")
 	}
+	if multiServer(site) {
+		return errors.New("remove extra hosting replicas before deleting this project")
+	}
+	if p := hostingProfile(&c, site); p != nil && p.Engine == "lite" {
+		return deleteDirectSite(j, &c, site, p, keepFiles)
+	}
 	api, err := newCoolify()
 	if err != nil {
 		return err

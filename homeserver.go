@@ -57,7 +57,7 @@ func liteConf(conf, slug, base string, hosts []string) string {
 		"    listen 80;\n    listen [::]:80;\n    listen 443 ssl;\n    listen [::]:443 ssl;\n"+
 			"    ssl_certificate /etc/ssl/certs/ssl-cert-snakeoil.pem;\n    ssl_certificate_key /etc/ssl/private/ssl-cert-snakeoil.key;\n"+
 			"    server_name "+names+";\n", 1)
-	conf = strings.Replace(conf, "    root /usr/share/nginx/html;\n", "    root "+base+"/html;\n", 1)
+	conf = strings.Replace(conf, "    root /usr/share/nginx/html;\n", "    root "+base+"/html;\n    access_log "+base+"/nginx/access.log combined;\n    error_log "+base+"/nginx/error.log warn;\n", 1)
 	conf = strings.ReplaceAll(conf, "/etc/nginx/conf.d/.htpasswd", base+"/nginx/.htpasswd")
 	conf = liteVarRe.ReplaceAllString(conf, "${1}hp"+liteKey(slug)+"_")
 	return conf
