@@ -1,5 +1,5 @@
 {
-  "version": "0.10.0-beta.5",
+  "version": "0.10.0-beta.6",
   "prerelease": true,
-  "notes": "Stage 1 hosting stability preview: bounded SSH handshakes and heartbeat recovery, safe archive retries, rollback snapshots, Nginx Direct enable/disable/delete, project logs, managed HTTPS and renewal setup, scoped SELinux handling, existing Rover-managed site import, persisted server credentials, and source audit release gates. Automated tests and Windows build passed. Live Oracle, real certificate renewal and Windows installation/update testing still required; this is a prerelease, not a stable release."
+  "notes": "Production-readiness preview including PRs #19–25: Jiv task checkpoints and isolated multi-file edits, provider fallback, sitemap and Search Console tools, scheduled deployments, local contact inbox and analytics, safe ZIP extraction, target-aware SSH reconnection, transactional settings, bounded job logs and verified update downloads. Automated Linux race tests, real Nginx HTTP tests, native Windows tests and clean install/reinstall/uninstall smoke tests passed on main. This is a beta, not v1.0 Stable: live Oracle Cloud tests, installed-version migration and automatic update verification, remote forms, full autonomous coding and production signing configuration remain outstanding."
 }
