@@ -758,13 +758,13 @@ func project06Routes(mux *http.ServeMux) {
 	// password or primary-domain changes). Fast with incremental uploads.
 	mux.HandleFunc("POST /api/sites/{slug}/apply", func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
-		dir, _, err := projectDir(slug)
+		dir, s, err := projectDir(slug)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		if !sshS.connected() {
-			writeErr(w, errNotConnected)
+		if err := checkDeploymentConnection(s, false); err != nil {
+			writeErr(w, err)
 			return
 		}
 		cur := filepath.Join(dir, "current")
@@ -774,7 +774,7 @@ func project06Routes(mux *http.ServeMux) {
 		}
 		j := newJob("apply-settings", func(j *Job) error {
 			j.Logf("Publishing the current files again with the new settings…")
-			return deployLocal(j, slug, cur, false)
+			return withSiteLock(slug, func() error { return deployLocal(j, slug, cur, false) })
 		})
 		writeJSON(w, 200, map[string]any{"job": j.ID})
 	})
@@ -798,14 +798,14 @@ func project06Routes(mux *http.ServeMux) {
 			writeErr(w, errors.New("Rover does not know a folder on this PC for this project yet. Drop the folder once, or enter its path"))
 			return
 		}
-		if !req.Draft && !sshS.connected() {
-			writeErr(w, errNotConnected)
+		if err := checkDeploymentConnection(s, req.Draft); err != nil {
+			writeErr(w, err)
 			return
 		}
 		rememberFolder(p)
 		j := newJob("deploy", func(j *Job) error {
 			j.Logf("Deploying %s", p)
-			err := deployLocal(j, slug, p, req.Draft)
+			err := withSiteLock(slug, func() error { return deployLocal(j, slug, p, req.Draft) })
 			if err == nil {
 				_ = withConfig(func(c *Config) error {
 					if st := findSite(c, slug); st != nil {

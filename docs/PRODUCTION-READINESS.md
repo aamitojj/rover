@@ -18,6 +18,7 @@ Record OS, app version, commit SHA, test steps, result and relevant logs for
 each real-world check. Never use a live customer's website or create paid
 cloud resources for validation without explicit approval.
 
-Outstanding feature work includes scheduled deployments, full form collection,
-larger autonomous code tasks and runtime verification. Static SEO findings
+One-time scheduled deployments and This PC contact collection are implemented,
+but require real environment tests. Remote Nginx/Coolify forms, larger autonomous
+code tasks, signed-release configuration and runtime verification remain outstanding. Static SEO findings
 are recommendations, not search engine indexing or Core Web Vitals evidence.
