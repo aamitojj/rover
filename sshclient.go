@@ -63,7 +63,6 @@ func sameSSHServer(a, b Config) bool {
 		a.SSHKeyPath == b.SSHKeyPath && a.HostKey == b.HostKey
 }
 
-
 var errNotConnected = errors.New("not connected to the server over SSH: open Setup and click Connect (your SSH password is only kept in memory for this session)")
 
 func (s *sshState) get() (*ssh.Client, string, string, error) {
@@ -399,7 +398,9 @@ func (s *sshState) upload(localPath, remotePath string, progress func(done, tota
 		return fmt.Errorf("create remote file %s: %w", remotePath, err)
 	}
 	defer dst.Close()
-	_ = dst.Chmod(0o600)
+	if err := dst.Chmod(0o600); err != nil {
+		return fmt.Errorf("secure remote upload permissions: %w", err)
+	}
 	pr := &progressReader{r: src, total: st.Size(), cb: progress}
 	if _, err := io.Copy(dst, pr); err != nil {
 		return fmt.Errorf("upload: %w", err)

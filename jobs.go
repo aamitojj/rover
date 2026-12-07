@@ -140,6 +140,9 @@ func (j *Job) Step(i int) {
 func (j *Job) Lines(n int) []string {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if n < 0 {
+		n = 0
+	}
 	from := 0
 	if len(j.lines) > n {
 		from = len(j.lines) - n
@@ -165,16 +168,25 @@ func anyJobRunning() bool {
 func (j *Job) Write(p []byte) (int, error) {
 	j.mu.Lock()
 	s := j.partial + string(p)
-	j.mu.Unlock()
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
 	parts := strings.Split(s, "\n")
-	for _, l := range parts[:len(parts)-1] {
-		j.addLine(stripANSI(l))
+	lines := parts[:len(parts)-1]
+	for i, l := range lines {
+		lines[i] = stripANSI(l)
+		if len(j.lines) >= maxJobLines {
+			j.lines = j.lines[len(j.lines)-maxJobLines/2:]
+		}
+		j.lines = append(j.lines, lines[i])
 	}
-	j.mu.Lock()
 	j.partial = parts[len(parts)-1]
+	cb := j.onLine
 	j.mu.Unlock()
+	if cb != nil {
+		for _, l := range lines {
+			cb(j, l)
+		}
+	}
 	return len(p), nil
 }
 

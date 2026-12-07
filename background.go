@@ -375,8 +375,10 @@ func startWatchDeploy(slug, path string) {
 					err = deployWorkspace(j, slug, ws)
 				}
 			}
-			if err != nil && alertFailOn(slug) {
-				notify("warn", slug, "Watch folder deploy failed: "+err.Error())
+			if err != nil {
+				if alertFailOn(slug) {
+					notify("warn", slug, "Watch folder deploy failed: "+err.Error())
+				}
 			} else {
 				notify("success", slug, "Changes in "+path+" were published.")
 			}
