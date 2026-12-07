@@ -29,7 +29,7 @@ func deploymentNeedsActiveSSH(c *Config, s *Site, draft bool) bool {
 func checkDeploymentConnection(s *Site, draft bool) error {
 	c := snapshotConfig()
 	if deploymentNeedsActiveSSH(&c, s, draft) && !sshS.connected() {
-		return errNotConnected
+		return reconnectSavedSSH(c)
 	}
 	return nil
 }

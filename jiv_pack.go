@@ -189,13 +189,15 @@ func activateBrainFiles(j *Job, model string) error {
 	if runtime.GOOS != "windows" && envOr("BRAIN_UNZIP") != "1" {
 		gpu = false
 	}
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		if c.Jiv == nil {
 			c.Jiv = defaultJivSettings()
 		}
 		c.Jiv.Model, c.Jiv.ModelPath, c.Jiv.Runtime, c.Jiv.BrainOff, c.Jiv.GPU = model, "", "", false, gpu
 		return nil
-	})
+	}); err != nil {
+		return fmt.Errorf("pack unpacked but could not save brain settings: %w", err)
+	}
 	m, _ := brainModelByID(model)
 	where := "the processor"
 	if gpu {

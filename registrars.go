@@ -680,21 +680,27 @@ func registerRegistrarRoutes(mux *http.ServeMux) {
 				return
 			}
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if c.Registrars == nil {
 				c.Registrars = map[string]*RegistrarCred{}
 			}
 			c.Registrars[kind] = &cred
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true, "hint": cred.Hint, "mode": mode, "tested": zone != "" || kind == "porkbun"})
 	})
 	mux.HandleFunc("DELETE /api/registrars/{kind}", func(w http.ResponseWriter, r *http.Request) {
 		kind := r.PathValue("kind")
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			delete(c.Registrars, kind)
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	// Create the A records at the registrar.
@@ -763,13 +769,16 @@ func registerRegistrarRoutes(mux *http.ServeMux) {
 			writeJSON(w, 409, map[string]any{"error": "existing DNS records would be replaced", "conflicts": conflicts})
 			return
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if s := findSite(c, slug); s != nil {
 				s.Domain, s.IncludeWWW, s.DomainLive, s.HTTPSActive = d, req.WWW, false, false
 				s.DNSMode, s.DNSProvider, s.CFZoneID, s.CFRecordIDs = "registrar", req.Provider, "", nil
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, fmt.Errorf("remote DNS changes may already be applied; could not save Rover settings: %w", err))
+			return
+		}
 		bg.mu.Lock()
 		delete(bg.lastDomain, slug)
 		bg.mu.Unlock()
@@ -834,14 +843,17 @@ func registerRegistrarRoutes(mux *http.ServeMux) {
 			}
 			ids = append(ids, id)
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if s := findSite(c, slug); s != nil {
 				s.Domain, s.IncludeWWW, s.DomainLive, s.HTTPSActive = d, req.WWW, false, false
 				s.DNSMode, s.DNSProvider, s.CFZoneID, s.CFRecordIDs = "cloudflare", "", z.ID, ids
 				s.PendingNS = z.NameServers
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, fmt.Errorf("remote DNS changes may already be applied; could not save Rover settings: %w", err))
+			return
+		}
 		host := detectDNSHost(zoneName)
 		_, canSwitch := c.Registrars["godaddy"]
 		canSwitch = canSwitch && host.ID == "godaddy" && c.Registrars["godaddy"].Mode == "pat"

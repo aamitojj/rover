@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ type contactMessage struct {
 	Message string `json:"message"`
 }
 
+var contactID = regexp.MustCompile(`^[a-f0-9]{24}$`)
 var contactMu sync.Mutex
 var contactRate = map[string]struct {
 	Minute int64
@@ -193,6 +195,9 @@ func readContacts(slug string) ([]contactMessage, error) {
 		if err := json.Unmarshal([]byte(clear), &msg); err != nil {
 			return nil, err
 		}
+		if !contactID.MatchString(msg.ID) || e.Name() != msg.ID+".msg" {
+			return nil, errors.New("invalid inbox record ID")
+		}
 		out = append(out, msg)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Time > out[j].Time })
@@ -251,6 +256,26 @@ func registerContactRoutes(mux *http.ServeMux) {
 			s.ContactForms = req.Enabled
 			return nil
 		}); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("DELETE /api/analytics/{slug}/inbox/{id}", func(w http.ResponseWriter, r *http.Request) {
+		slug, id := r.PathValue("slug"), r.PathValue("id")
+		c := snapshotConfig()
+		if findSite(&c, slug) == nil || !contactID.MatchString(id) {
+			writeErr(w, errors.New("unknown project or contact message"))
+			return
+		}
+		dir, err := contactDir(slug)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		contactMu.Lock()
+		defer contactMu.Unlock()
+		if err := os.Remove(filepath.Join(dir, id+".msg")); err != nil {
 			writeErr(w, err)
 			return
 		}

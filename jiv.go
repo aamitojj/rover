@@ -778,7 +778,7 @@ func registerJivRoutes(mux *http.ServeMux) {
 			writeErr(w, errors.New("the mirror address must start with https://"))
 			return
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if c.Jiv == nil {
 				c.Jiv = defaultJivSettings()
 			}
@@ -804,7 +804,10 @@ func registerJivRoutes(mux *http.ServeMux) {
 				c.Jiv.GPU = *req.GPU
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		if (req.BrainOff != nil && *req.BrainOff) || req.GPU != nil {
 			brainSidecar.Stop()
 		}

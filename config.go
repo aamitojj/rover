@@ -302,20 +302,56 @@ func saveConfigLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return writePrivateAtomic(p, b)
 }
 
+// Roll back the in-memory settings as well as the disk transaction if a
+// mutation or its persistence fails. Callbacks must not perform remote I/O.
 func withConfig(fn func(c *Config) error) error {
 	cfgMu.Lock()
 	defer cfgMu.Unlock()
-	if err := fn(cfg); err != nil {
+	b, err := json.Marshal(cfg)
+	if err != nil {
 		return err
 	}
-	return saveConfigLocked()
+	var previous Config
+	if err := json.Unmarshal(b, &previous); err != nil {
+		return err
+	}
+	if err := fn(cfg); err != nil {
+		cfg = &previous
+		return err
+	}
+	if err := saveConfigLocked(); err != nil {
+		cfg = &previous
+		log.Print("Rover settings transaction could not be saved; previous settings restored")
+		return err
+	}
+	return nil
+}
+
+// Best-effort housekeeping must never be used to commit a user action or
+// enable an automated mutation. The settings transaction already rolls back.
+func saveHousekeeping(label string, fn func(c *Config) error) {
+	if err := withConfig(fn); err != nil {
+		log.Printf("Rover housekeeping failed: %s", label)
+	}
+}
+
+func writePrivateAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".rover-write-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func snapshotConfig() Config {

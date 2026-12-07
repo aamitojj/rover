@@ -165,7 +165,9 @@ func cfAccount(c *Config, cf *cfClient) (string, error) {
 		return "", errors.New("the Cloudflare token cannot see any account: add the permission Account > Cloudflare Tunnel > Edit")
 	}
 	id := acc[0].ID
-	_ = withConfig(func(c *Config) error { c.CFAccountID = id; return nil })
+	if err := withConfig(func(c *Config) error { c.CFAccountID = id; return nil }); err != nil {
+		return "", err
+	}
 	return id, nil
 }
 
@@ -367,12 +369,14 @@ func ensureServerTunnel(j *Job, serverID string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if x := findServer(c, serverID); x != nil {
 				x.TunnelID, x.TunnelToken, x.Reach = id, enc, "tunnel"
 			}
 			return nil
-		})
+		}); err != nil {
+			return "", fmt.Errorf("tunnel already created; could not save its credentials: %w", err)
+		}
 	}
 	if err := syncServerTunnelConfig(&c, serverID); err != nil {
 		j.Logf("Note: %v", err)
@@ -449,12 +453,14 @@ func ensureProjectTunnel(j *Job, slug string) error {
 		if err != nil {
 			return err
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if x := findSite(c, slug); x != nil {
 				x.TunnelID, x.TunnelToken = id, enc
 			}
 			return nil
-		})
+		}); err != nil {
+			return fmt.Errorf("tunnel already created; could not save its credentials: %w", err)
+		}
 	}
 	hosts := siteHosts(s)
 	if err := cf.PutTunnelConfig(acc, id, tunnelIngress("https://localhost:443", hosts)); err != nil {

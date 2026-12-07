@@ -83,9 +83,23 @@ Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.zip\shell\RoverDep
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Dilreet"; Flags: deletevalue
 
 [Run]
-Filename: "{app}\rover.exe"; Description: "Start Rover"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\rover.exe"; Description: "Start Rover"; Flags: nowait postinstall skipifsilent; Check: ShouldLaunchRover
 ; Self-update: Rover runs this installer with /VERYSILENT and closes itself; start it again afterwards.
-Filename: "{app}\rover.exe"; Parameters: "-after-update"; Flags: nowait skipifnotsilent
+Filename: "{app}\rover.exe"; Parameters: "-after-update"; Flags: nowait skipifnotsilent; Check: ShouldLaunchRover
 
 ; Your projects (Documents\Rover) and settings (%APPDATA%\Rover) are kept on uninstall.
 ; Rover moves Documents\Dilreet and %APPDATA%\Dilreet there by itself on first start.
+
+[Code]
+function ShouldLaunchRover: Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/ROVERNOAUTOSTART') = 0 then
+    begin
+      Result := False;
+      Exit;
+    end;
+end;

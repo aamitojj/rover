@@ -365,6 +365,27 @@ func (lh LocalHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, to+r.URL.RequestURI(), http.StatusMovedPermanently)
 		return
 	}
+	if s.Disabled || s.Archived {
+		http.Error(w, "This project is not available", http.StatusServiceUnavailable)
+		return
+	}
+	if r.URL.Path == "/__rover/r.js" && r.Method == http.MethodGet {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		io.WriteString(w, roverBeaconJS)
+		return
+	}
+	if r.URL.Path == "/__rover/e" && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
+		// The host routing, not a visitor-supplied query parameter, determines
+		// the project. Direct hosting has no trusted proxy configured.
+		ip, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			ip = r.RemoteAddr
+		}
+		collectBeacon(w, r, s.Slug, lh.cfg().Analytics, ip, true)
+		return
+	}
 	if r.URL.Path == "/__rover/contact" && r.Method == http.MethodPost && s.ContactForms && !s.Disabled && !s.Archived {
 		handleLocalContact(w, r, s.Slug)
 		return
@@ -407,7 +428,11 @@ func (lh LocalHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	st, _ := f.Stat()
+	st, err := f.Stat()
+	if err != nil {
+		http.Error(w, "500 cannot inspect file", http.StatusInternalServerError)
+		return
+	}
 	h.Set("Content-Type", contentTypeFor(res.File))
 	h.Set("X-Content-Type-Options", "nosniff")
 	if res.Status == http.StatusOK {

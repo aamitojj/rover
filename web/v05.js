@@ -465,9 +465,17 @@ async function runCard(a, i, k, out) {
 }
 runAction = function (a, el) { return runCard(a, chat.length - 1, 0, el); };
 
-function saveHistory() { clearTimeout(saveHistory.t); saveHistory.t = setTimeout(() => apiBase("PUT", "/api/jiv/history", { messages: chat.slice(-200) }).catch(() => {}), 600); }
+function saveHistory() {
+  clearTimeout(saveHistory.t);
+  saveHistory.t = setTimeout(() => apiBase("PUT", "/api/jiv/history", { messages: chat.slice(-200) }).then(() => {
+    saveHistory.warned = false;
+  }).catch(() => {
+    if (!saveHistory.warned) toast("Jiv could not save chat history to disk. Keep Rover open and try again.", "warn");
+    saveHistory.warned = true;
+  }), 600);
+}
 (async () => { // chat history lives in a file on this PC (mirrored in localStorage)
-  try { const r = await apiBase("GET", "/api/jiv/history"); if ((r.messages || []).length && !chat.length) { chat = r.messages; drawChat(); } } catch (e) {}
+  try { const r = await apiBase("GET", "/api/jiv/history"); if ((r.messages || []).length && !chat.length) { chat = r.messages; drawChat(); } } catch (e) { console.debug("Saved Jiv history could not be loaded."); }
 })();
 
 sendChat = async function (text, aboutOverride) {

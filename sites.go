@@ -81,7 +81,9 @@ func provisionSite(j *Job, name, slug string, again bool) error {
 			return errors.New("Coolify has no servers yet")
 		}
 		serverUUID = srv[0].UUID
-		_ = withConfig(func(c *Config) error { c.ServerUUID = serverUUID; return nil })
+		if err := withConfig(func(c *Config) error { c.ServerUUID = serverUUID; return nil }); err != nil {
+			return err
+		}
 		j.Logf("Using Coolify server %q (%s)", srv[0].Name, serverUUID)
 	}
 
@@ -119,8 +121,8 @@ echo ok`, shellQuote(siteDir(slug)), placeholderHTML, defaultNginxConf(), "HPCON
 		keep.CFRecordIDs, keep.Server = nil, c.ActiveServer
 		site = &keep
 	}
-	save := func() {
-		_ = withConfig(func(c *Config) error {
+	save := func() error {
+		return withConfig(func(c *Config) error {
 			if s := findSite(c, slug); s != nil {
 				f := s.Folder
 				*s = *site
@@ -135,7 +137,9 @@ echo ok`, shellQuote(siteDir(slug)), placeholderHTML, defaultNginxConf(), "HPCON
 			return nil
 		})
 	}
-	save()
+	if err := save(); err != nil {
+		return fmt.Errorf("remote project or application already created; local settings could not be saved: %w", err)
+	}
 
 	j.SetProgress(45, "Creating the web server")
 	j.Logf("3/5 Creating nginx application (Docker image nginx:stable-alpine)...")
@@ -144,7 +148,9 @@ echo ok`, shellQuote(siteDir(slug)), placeholderHTML, defaultNginxConf(), "HPCON
 		return fmt.Errorf("%w (the project was created; delete the site to clean up)", err)
 	}
 	site.AppUUID = appUUID
-	save()
+	if err := save(); err != nil {
+		return fmt.Errorf("remote project or application already created; local settings could not be saved: %w", err)
+	}
 
 	j.SetProgress(65, "Connecting the site folder")
 	j.Logf("4/5 Mounting %s into the container at /usr/share/nginx ...", siteDir(slug))
@@ -164,7 +170,9 @@ echo ok`, shellQuote(siteDir(slug)), placeholderHTML, defaultNginxConf(), "HPCON
 		j.Logf("   WARNING: %v. The site works, but _redirects/_headers rules will only apply after a later deployment adds this mount.", err)
 	} else {
 		site.ConfMount = true
-		save()
+		if err := save(); err != nil {
+			return fmt.Errorf("remote project or application already created; local settings could not be saved: %w", err)
+		}
 	}
 
 	// Free instant address: <slug>.<server-ip>.sslip.io resolves to the
@@ -176,7 +184,9 @@ echo ok`, shellQuote(siteDir(slug)), placeholderHTML, defaultNginxConf(), "HPCON
 			j.Logf("   Note: could not set the instant address %s (%v); Coolify's generated address is used instead.", host, err)
 		} else {
 			site.InstantURL = "https://" + host
-			save()
+			if err := save(); err != nil {
+				return fmt.Errorf("remote project or application already created; local settings could not be saved: %w", err)
+			}
 			j.Logf("   Instant address: %s (no DNS needed)", site.InstantURL)
 		}
 	}
@@ -378,12 +388,14 @@ func deploySiteJobX(j *Job, slug, tarball string, files int, size int64, conf st
 		if err != nil {
 			j.Logf("WARNING: could not add the mount (%v). Files are live, but redirect/header rules are not active yet; deploy again later to retry.", err)
 		} else {
-			_ = withConfig(func(c *Config) error {
+			if err := withConfig(func(c *Config) error {
 				if s := findSite(c, slug); s != nil {
 					s.ConfMount = true
 				}
 				return nil
-			})
+			}); err != nil {
+				j.Logf("WARNING: files are live but the nginx mount status could not be saved: %v", err)
+			}
 			if err := api.Deploy(site.AppUUID); err != nil {
 				j.Logf("WARNING: restart failed (%v); restart the site from the Sites tab to apply the rules.", err)
 			} else {

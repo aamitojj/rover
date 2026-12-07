@@ -890,12 +890,14 @@ func apiOllamaPull(w http.ResponseWriter, r *http.Request) {
 				last = ev.Status
 			}
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if c.AIDefault == "" {
 				c.AIDefault = "local:ollama|" + req.Model
 			}
 			return nil
-		})
+		}); err != nil {
+			return fmt.Errorf("model downloaded but could not save its selection: %w", err)
+		}
 		detectLocalAI(context.Background(), true)
 		return nil
 	})

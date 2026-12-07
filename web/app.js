@@ -111,15 +111,20 @@ function jobPanel(id, el, opt) {
   return new Promise(resolve => {
     const tick = async () => {
       let j;
-      try { j = await api("GET", `/api/jobs/${id}?from=${from}`); } catch (e) { pre.textContent += "\n[" + e.message + "]\n"; setTimeout(tick, 2000); return; }
-      if (j.lines.length) { pre.textContent += j.lines.join("\n") + "\n"; pre.scrollTop = pre.scrollHeight; }
+      if (!el.isConnected) { resolve({done:false,error:"View closed; job may continue. Open Task History to check."}); return; }
+      try { j = await api("GET", `/api/jobs/${id}?from=${from}`); } catch (e) {
+        pre.textContent = (pre.textContent + "\n[" + e.message + "]\n").slice(-262144);
+        if (e.status === 404 || e.message.startsWith("Session expired")) { resolve({done:false,error:e.message}); return; }
+        setTimeout(tick, 2000); return;
+      }
+      if (j.lines.length) { pre.textContent = (pre.textContent + j.lines.join("\n") + "\n").slice(-262144); pre.scrollTop = pre.scrollHeight; }
       from = j.next;
       if (j.steps && j.steps.length) {
         list.classList.remove("hidden");
         list.innerHTML = j.steps.map((s, i) => `<li class="${j.done && !j.error ? "done" : i < j.step ? "done" : i === j.step ? (j.error ? "fail" : "cur") : ""}">${i < j.step || (j.done && !j.error) ? "&#10004;" : i === j.step ? (j.error ? "&#10006;" : "&#9654;") : "&#9675;"} ${esc(s)}</li>`).join("");
       }
       if (j.stage) stageEl.textContent = j.stage;
-      if (j.progress > 0) { bar.classList.remove("indet"); bar.firstElementChild.style.width = Math.round(j.progress * 100) + "%"; }
+      if (j.progress >= 0) { bar.classList.remove("indet"); bar.firstElementChild.style.width = Math.min(100, Math.max(0, Math.round(j.progress))) + "%"; }
       if (j.done) {
         $(".spin", el) && $(".spin", el).remove();
         bar.classList.add("hidden");
@@ -191,14 +196,14 @@ async function refreshOverview() {
         if (lastNotice) fresh.slice(0, 3).forEach(x => toast(x.text, x.level === "warn" ? "warn" : x.level === "success" ? "success" : ""));
         lastNotice = fresh[0].id;
       }
-    } catch (e) {}
+    } catch (e) { console.debug("Notification refresh unavailable; next poll will retry."); }
   }
 }
 
 // reconnect: managed key first (no password needed), otherwise ask.
 async function reconnect(btn) {
   if (ov.managed_key || ov.uses_key_file) {
-    try { await busy(btn, async () => { await api("POST", "/api/ssh/connect", { password: "", passphrase: "" }); }); await refreshOverview(); if (ov.ssh_connected) { toast("Connected", "success"); rerender(); return; } } catch (e) {}
+    try { await busy(btn, async () => { await api("POST", "/api/ssh/connect", { password: "", passphrase: "" }); }); await refreshOverview(); if (ov.ssh_connected) { toast("Connected", "success"); rerender(); return; } } catch (e) { toast("Saved-key connection did not succeed. Review the connection details or enter credentials.", "warn"); }
   }
   const ok = await modal(`<h2>Connect to ${esc(ov.server_ip)}</h2><p class="muted small">Your password is used for this session only. It is never saved.</p>
     <div class="field"><label for="rpw">SSH password <span class="muted">(or sudo password)</span></label><input id="rpw" type="password" autocomplete="off" autofocus></div>
@@ -880,7 +885,7 @@ function showExternal(href) {
 }
 window.addEventListener("message", (e) => {
   const fr = $("#pFrame");
-  if (!previewOrigin || e.origin !== previewOrigin || e.source !== fr.contentWindow) return;
+  if (!fr || !previewOrigin || e.origin !== previewOrigin || e.source !== fr.contentWindow) return;
   const d = e.data || {};
   if (d.type === "hp-nav" && typeof d.href === "string") {
     try { const u = new URL(d.href); if (u.origin === previewOrigin) { lastNav = u.pathname + u.search + u.hash; if (document.activeElement !== $("#bAddr")) $("#bAddr").value = lastNav; } } catch (x) {}
@@ -941,7 +946,10 @@ async function pollLog() {
     if (!r.active || !test || r.id !== id) return;
     if (r.events.length) { logItems = logItems.concat(r.events).slice(-1000); logFrom = r.last; renderLog(); }
     $("#logCounts").textContent = `${r.errors} error(s), ${r.warnings} warning(s)`;
-  } catch (e) {}
+  } catch (e) {
+    const status = $("#logCounts");
+    if (status) status.textContent = "Log refresh unavailable; retrying…";
+  }
   if (onTesting()) logTimer = setTimeout(pollLog, 1000);
 }
 function logFilter() { return $("input[name=logf]:checked").value; }

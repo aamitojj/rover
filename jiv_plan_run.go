@@ -37,7 +37,7 @@ var (
 
 var errStepWaiting = errors.New("waiting for you")
 
-func startPlan(p *Plan) {
+func startPlan(p *Plan) error {
 	start := false
 	planUpdate(func() {
 		if !p.running && (p.State == "running") {
@@ -47,9 +47,21 @@ func startPlan(p *Plan) {
 		}
 	})
 	if start {
+		if err := checkpointPlan(p); err != nil {
+			stopForPlanCheckpoint(p, err)
+			planUpdate(func() {
+				p.running = false
+				if p.cancel != nil {
+					p.cancel()
+				}
+			})
+			rememberPlan(p)
+			return err
+		}
 		rememberPlan(p)
 		go runPlan(p)
 	}
+	return nil
 }
 
 func runPlan(p *Plan) {
@@ -363,12 +375,14 @@ func execStep(ctx context.Context, p *Plan, st *PlanStep) (string, error) {
 		for {
 			ok, msg := guideHTTPS(slug)
 			if ok {
-				_ = withConfig(func(c *Config) error {
+				if err := withConfig(func(c *Config) error {
 					if x := findSite(c, slug); x != nil {
 						x.HTTPSActive = true
 					}
 					return nil
-				})
+				}); err != nil {
+					return "", fmt.Errorf("certificate verified but could not save its state: %w", err)
+				}
 				return "https://" + s.Domain + " is live with a padlock.", nil
 			}
 			if time.Now().After(deadline) {

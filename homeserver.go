@@ -339,7 +339,7 @@ func homeSetupJob(j *Job, o HomeSetupOptions) error {
 		engine, why = o.Engine, "your choice"
 	}
 	j.Logf("%s: %s, %s, %d MB memory, %d GB free. Mode: %s (%s).", p.Label, f.OSName, f.Arch, f.RAMMB, f.DiskFreeG, map[string]string{"lite": "lightweight (nginx only)", "coolify": "full (Coolify)"}[engine], why)
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		if x := findServer(c, p.ID); x != nil {
 			x.Kind, x.Engine, x.Arch, x.RAMMB = "home", map[string]string{"lite": "lite"}[engine], f.Arch, f.RAMMB
 			if o.Reach == "tunnel" || o.Reach == "portforward" {
@@ -347,7 +347,9 @@ func homeSetupJob(j *Job, o HomeSetupOptions) error {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
 	if engine == "coolify" {
 		if err := setupServerJob(j, o.SetupOptions); err != nil {
 			return err

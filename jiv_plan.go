@@ -768,15 +768,24 @@ var (
 	plans  = map[string]*Plan{}
 )
 
-func storePlan(p *Plan) {
+func storePlan(p *Plan) error {
 	planMu.Lock()
 	defer planMu.Unlock()
+	if planStoreErr != nil {
+		return planStoreErr
+	}
+	if planStoreDir != "" {
+		if err := writeStoredPlan(planStoreDir, p); err != nil {
+			return err
+		}
+	}
 	for id, x := range plans {
 		if !x.running && x.State != "running" && x.State != "waiting" && time.Since(x.Created) > 12*time.Hour {
 			delete(plans, id)
 		}
 	}
 	plans[p.ID] = p
+	return nil
 }
 
 func getPlan(id string) *Plan {
@@ -839,7 +848,10 @@ func makePlan(ctx context.Context, c *Config, text, curSite string, useModel boo
 	if err != nil {
 		return nil, d, err
 	}
-	storePlan(p)
+	if err := storePlan(p); err != nil {
+		return nil, d, fmt.Errorf("could not save new plan: %w", err)
+	}
+	rememberPlan(p)
 	return p, d, nil
 }
 
@@ -895,9 +907,12 @@ func registerPlanRoutes(mux *http.ServeMux) {
 				return
 			}
 			code, out := fn(p, req)
-			if err := checkpointPlan(p); err != nil {
-				stopForPlanCheckpoint(p, err)
-				code, out = 500, map[string]any{"error": "Could not save task progress: " + err.Error()}
+			// Starting/retrying a runner checkpoints before executing. Do not
+			// race an already-running step with an additional action checkpoint.
+			if name == "cancel" && code == 200 {
+				if err := checkpointPlan(p); err != nil {
+					code, out = 500, map[string]any{"error": "Could not save cancelled task: " + err.Error()}
+				}
 			}
 			rememberPlan(p)
 			if out == nil {
@@ -917,7 +932,9 @@ func registerPlanRoutes(mux *http.ServeMux) {
 		if !ok {
 			return 409, map[string]any{"error": "this plan already ran; ask Jiv again to repeat it"}
 		}
-		startPlan(p)
+		if err := startPlan(p); err != nil {
+			return 500, map[string]any{"error": "Could not save task progress: " + err.Error()}
+		}
 		return 200, nil
 	})
 	mux.HandleFunc("POST /api/jiv/plans/{id}/steps/{n}/confirm", func(w http.ResponseWriter, r *http.Request) {
@@ -943,7 +960,10 @@ func registerPlanRoutes(mux *http.ServeMux) {
 			writeJSON(w, http.StatusPreconditionRequired, map[string]any{"error": "this step needs your confirm click", "need_confirm": true, "plan": p.snapshot()})
 			return
 		}
-		startPlan(p)
+		if err := startPlan(p); err != nil {
+			writeJSON(w, 500, map[string]any{"error": "Could not save task progress: " + err.Error(), "plan": p.snapshot()})
+			return
+		}
 		writeJSON(w, 200, map[string]any{"plan": p.snapshot()})
 	})
 	act("retry", func(p *Plan, req planReq) (int, map[string]any) {
@@ -966,7 +986,9 @@ func registerPlanRoutes(mux *http.ServeMux) {
 		if !ok {
 			return 409, map[string]any{"error": "nothing to retry"}
 		}
-		startPlan(p)
+		if err := startPlan(p); err != nil {
+			return 500, map[string]any{"error": "Could not save task progress: " + err.Error()}
+		}
 		return 200, nil
 	})
 	act("skip", func(p *Plan, req planReq) (int, map[string]any) {
@@ -988,7 +1010,9 @@ func registerPlanRoutes(mux *http.ServeMux) {
 		if !ok {
 			return 409, map[string]any{"error": "nothing to skip"}
 		}
-		startPlan(p)
+		if err := startPlan(p); err != nil {
+			return 500, map[string]any{"error": "Could not save task progress: " + err.Error()}
+		}
 		return 200, nil
 	})
 	act("cancel", func(p *Plan, req planReq) (int, map[string]any) {

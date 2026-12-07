@@ -18,6 +18,11 @@ Record OS, app version, commit SHA, test steps, result and relevant logs for
 each real-world check. Never use a live customer's website or create paid
 cloud resources for validation without explicit approval.
 
+Automated gates now include real Nginx HTTP smoke tests, native Windows regression tests,
+workspace allocation/throughput measurements and clean install/replacement/uninstall smoke tests.
+These runner tests do not prove migration from an existing installation or production performance.
+Stable publishing requires matching Ed25519 signing credentials configured by the owner.
+
 One-time scheduled deployments and This PC contact collection are implemented,
 but require real environment tests. Remote Nginx/Coolify forms, larger autonomous
 code tasks, signed-release configuration and runtime verification remain outstanding. Static SEO findings

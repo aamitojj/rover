@@ -38,3 +38,22 @@ func TestStoredPlanRecoveryDoesNotReplay(t *testing.T) {
 		t.Fatal("corrupt checkpoint accepted")
 	}
 }
+
+func TestReadyPlanPersistence(t *testing.T) {
+	oldDir, oldErr := planStoreDir, planStoreErr
+	planStoreDir, planStoreErr = t.TempDir(), nil
+	t.Cleanup(func() {
+		planStoreDir, planStoreErr = oldDir, oldErr
+		planMu.Lock()
+		delete(plans, "ready-test")
+		planMu.Unlock()
+	})
+	p := &Plan{ID: "ready-test", State: "ready", Steps: []*PlanStep{{N: 1, Tool: "create_project", State: "pending"}}}
+	if err := storePlan(p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := recoverStoredPlan(planStoreDir, p.ID)
+	if err != nil || got.State != "ready" || got.Steps[0].State != "pending" {
+		t.Fatalf("ready plan did not survive restart: %v %v", got, err)
+	}
+}

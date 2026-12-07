@@ -427,12 +427,14 @@ func autoConnectCoolify(ctx context.Context, j *Job, createAdmin bool) error {
 			return err
 		}
 		if len(srv) > 0 {
-			_ = withConfig(func(c *Config) error {
+			if err := withConfig(func(c *Config) error {
 				if c.ServerUUID == "" {
 					c.ServerUUID = srv[0].UUID
 				}
 				return nil
-			})
+			}); err != nil {
+				return err
+			}
 		}
 		j.Logf("Connected to Coolify %s.", v)
 		return nil
@@ -513,7 +515,9 @@ func setupServerJob(j *Job, o SetupOptions) error {
 
 	j.Step(1)
 	c := snapshotConfig()
-	_ = withConfig(func(c *Config) error { c.AutoSecurityUpd = o.AutoUpdates; return nil })
+	if err := withConfig(func(c *Config) error { c.AutoSecurityUpd = o.AutoUpdates; return nil }); err != nil {
+		return err
+	}
 	if err := runRemote(ctx, prepScript(c.SSHPort, f.RAMMB, f.SwapMB, o.AutoUpdates, f.OSID), j); err != nil {
 		j.Logf("Server preparation reported a problem (%v); continuing.", err)
 	}

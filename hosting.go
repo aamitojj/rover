@@ -110,13 +110,18 @@ func freshCred(ctx context.Context, a *HostingAccount) (map[string]string, error
 	}
 	cr["token"], cr["refresh"], cr["expires"] = tok.AccessToken, firstNonEmpty(tok.RefreshToken, cr["refresh"]), time.Now().Add(time.Duration(tok.ExpiresIn)*time.Second).UTC().Format(time.RFC3339)
 	enc, err := protectCred(cr)
-	if err == nil {
-		_ = withConfig(func(c *Config) error {
+	if err != nil {
+		return nil, err
+	}
+	{
+		if err := withConfig(func(c *Config) error {
 			if x := findAccount(c, a.ID); x != nil {
 				x.Cred = enc
 			}
 			return nil
-		})
+		}); err != nil {
+			return nil, fmt.Errorf("credential refreshed but could not be saved: %w", err)
+		}
 	}
 	return cr, nil
 }
@@ -134,7 +139,7 @@ func refreshAccount(ctx context.Context, id string) (*HostingAccount, error) {
 		servers, who, err = listHostedServers(ctx, a.Provider, cr)
 	}
 	var out HostingAccount
-	_ = withConfig(func(c *Config) error {
+	if saveErr := withConfig(func(c *Config) error {
 		x := findAccount(c, id)
 		if x == nil {
 			return nil
@@ -150,7 +155,9 @@ func refreshAccount(ctx context.Context, id string) (*HostingAccount, error) {
 		}
 		out = *x
 		return nil
-	})
+	}); saveErr != nil {
+		return nil, saveErr
+	}
 	return &out, err
 }
 
@@ -257,12 +264,14 @@ func createForAccount(j *Job, acct, plan, region string, o SetupOptions) error {
 	j.Step(1)
 	j.Logf("Server %s is running at %s.", name, ip)
 	var pid string
-	_ = withConfig(func(c *Config) error {
+	if err := withConfig(func(c *Config) error {
 		np := &ServerProfile{ID: newServerID(), Label: name + " (" + p.Name + ")", AccountID: acct, ProviderServerID: id, Provider: a.Provider, ServerIP: ip, SSHPort: 22, SSHUser: user, CoolifyURL: "http://" + ip + ":8000", Added: time.Now().UTC().Format(time.RFC3339)}
 		c.Servers = append(c.Servers, np)
 		pid = np.ID
 		return nil
-	})
+	}); err != nil {
+		return fmt.Errorf("server already created at %s (provider ID %s); could not save its profile: %w", ip, id, err)
+	}
 	if err := activateServer(pid); err != nil {
 		return err
 	}
@@ -338,7 +347,9 @@ func doClientID(ctx context.Context) (string, error) {
 	if r.ClientID == "" {
 		return "", errors.New("DigitalOcean did not register the sign-in")
 	}
-	_ = withConfig(func(c *Config) error { c.DOClientID = r.ClientID; return nil })
+	if err := withConfig(func(c *Config) error { c.DOClientID = r.ClientID; return nil }); err != nil {
+		return "", err
+	}
 	return r.ClientID, nil
 }
 
@@ -490,12 +501,15 @@ func registerHostingRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		_ = withConfig(func(c *Config) error {
+		if err := withConfig(func(c *Config) error {
 			if a := findAccount(c, id); a != nil {
 				a.Servers, a.Checked = servers, time.Now().UTC().Format(time.RFC3339)
 			}
 			return nil
-		})
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, 200, map[string]any{"ok": true, "id": id, "servers": len(servers), "who": who})
 	})
 	mux.HandleFunc("POST /api/hosting/accounts/{id}/refresh", func(w http.ResponseWriter, r *http.Request) {

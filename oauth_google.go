@@ -88,7 +88,10 @@ func apiGoogleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func apiGoogleSignOut(w http.ResponseWriter, r *http.Request) {
-	_ = withConfig(func(c *Config) error { c.GoogleAccount = nil; return nil })
+	if err := withConfig(func(c *Config) error { c.GoogleAccount = nil; return nil }); err != nil {
+		writeErr(w, err)
+		return
+	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -96,7 +99,10 @@ func apiGoogleStart(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Scopes string `json:"scopes"`
 	}
-	_ = readJSON(r, &req)
+	if err := readJSON(r, &req); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, err)
+		return
+	}
 	c := snapshotConfig()
 	if c.GoogleClientID == "" {
 		writeErr(w, errors.New("add your Google OAuth client ID first (Settings → Sign in). Create a Desktop app client in Google Cloud Console and add the loopback redirect http://127.0.0.1:<port>/callback"))
@@ -119,20 +125,33 @@ func apiGoogleStart(w http.ResponseWriter, r *http.Request) {
 	gflows[f.ID] = f
 	gflowMu.Unlock()
 	mux := http.NewServeMux()
-	mux.HandleFunc("/callback", func(rw http.ResponseWriter, req *http.Request) {
+	var callbackMu sync.Mutex
+	completed := false
+	mux.HandleFunc("GET /callback", func(rw http.ResponseWriter, req *http.Request) {
+		rw.Header().Set("Cache-Control", "no-store")
+		rw.Header().Set("Referrer-Policy", "no-referrer")
 		q := req.URL.Query()
 		if q.Get("state") != f.State {
 			http.Error(rw, "state mismatch", 400)
-			f.done <- errors.New("sign-in state mismatch")
 			return
 		}
+		callbackMu.Lock()
+		if completed {
+			callbackMu.Unlock()
+			http.Error(rw, "sign-in callback already used", 409)
+			return
+		}
+		completed = true
+		callbackMu.Unlock()
 		if q.Get("error") != "" {
 			msg := q.Get("error")
 			io.WriteString(rw, "Sign-in was cancelled. You can close this tab.")
 			f.done <- fmt.Errorf("Google sign-in: %s", msg)
 			return
 		}
-		tok, err := googleTokenRequest(req.Context(), url.Values{
+		ctx, cancel := context.WithTimeout(req.Context(), 30*time.Second)
+		defer cancel()
+		tok, err := googleTokenRequest(ctx, url.Values{
 			"grant_type":    {"authorization_code"},
 			"code":          {q.Get("code")},
 			"client_id":     {c.GoogleClientID},
@@ -144,24 +163,39 @@ func apiGoogleStart(w http.ResponseWriter, r *http.Request) {
 			f.done <- err
 			return
 		}
-		acct, err := googleUser(req.Context(), tok.AccessToken)
+		acct, err := googleUser(ctx, tok.AccessToken)
 		if err != nil {
 			http.Error(rw, "could not read the Google profile", 500)
 			f.done <- err
 			return
 		}
-		acct.AccessToken, _ = protectString(tok.AccessToken)
-		if tok.RefreshToken != "" {
-			acct.RefreshToken, _ = protectString(tok.RefreshToken)
+		acct.AccessToken, err = protectString(tok.AccessToken)
+		if err == nil && tok.RefreshToken != "" {
+			acct.RefreshToken, err = protectString(tok.RefreshToken)
+		}
+		if err != nil {
+			http.Error(rw, "could not protect Google credentials", 500)
+			f.done <- errors.New("credential protection failed")
+			return
 		}
 		acct.Expiry = time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second).UTC().Format(time.RFC3339)
 		acct.Scopes = f.Scope
-		_ = withConfig(func(cfg *Config) error { cfg.GoogleAccount = acct; return nil })
+		if err := withConfig(func(cfg *Config) error {
+			if cfg.GoogleClientID != c.GoogleClientID {
+				return errors.New("Google client changed during sign-in")
+			}
+			cfg.GoogleAccount = acct
+			return nil
+		}); err != nil {
+			http.Error(rw, "could not save Google account", 500)
+			f.done <- err
+			return
+		}
 		io.WriteString(rw, "<!doctype html><title>Rover</title><p>Signed in as "+htmlEscape(acct.Email)+". You can close this tab and return to Rover.</p>")
 		f.account = acct
 		f.done <- nil
 	})
-	srv := &http.Server{Handler: mux}
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	go srv.Serve(ln)
 	go func() {
 		select {

@@ -60,7 +60,7 @@ func dialSSHBounded(addr string, conf *ssh.ClientConfig) (*ssh.Client, error) {
 func sameSSHServer(a, b Config) bool {
 	return a.ActiveServer == b.ActiveServer && a.ServerIP == b.ServerIP &&
 		a.SSHPort == b.SSHPort && a.SSHUser == b.SSHUser &&
-		a.SSHKeyPath == b.SSHKeyPath && a.HostKey == b.HostKey
+		a.SSHKeyPath == b.SSHKeyPath && a.HostKey == b.HostKey && a.ManagedKey == b.ManagedKey
 }
 
 var errNotConnected = errors.New("not connected to the server over SSH: open Setup and click Connect (your SSH password is only kept in memory for this session)")
@@ -350,6 +350,9 @@ func (s *sshState) run(ctx context.Context, script string, out io.Writer) error 
 			}
 		}
 		if err != nil {
+			if transientUploadError(err) {
+				s.invalidate(client, fmt.Errorf("SSH command interrupted: %w", err))
+			}
 			return fmt.Errorf("SSH command interrupted; remote outcome may be unknown: %w", err)
 		}
 		return nil

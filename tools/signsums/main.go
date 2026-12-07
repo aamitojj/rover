@@ -37,15 +37,32 @@ func main() {
 	if err != nil || len(seed) != ed25519.SeedSize {
 		fail(fmt.Errorf("UPDATE_SIGNING_KEY must be the base64 32-byte seed printed by -keygen"))
 	}
+	priv := ed25519.NewKeyFromSeed(seed)
+	if err := checkPublicKey(priv, os.Getenv("UPDATE_PUBLIC_KEY")); err != nil {
+		fail(err)
+	}
 	data, err := os.ReadFile(flag.Arg(0))
 	if err != nil {
 		fail(err)
 	}
-	sig := ed25519.Sign(ed25519.NewKeyFromSeed(seed), data)
+	sig := ed25519.Sign(priv, data)
 	if err := os.WriteFile(flag.Arg(0)+".sig", []byte(base64.StdEncoding.EncodeToString(sig)+"\n"), 0o644); err != nil {
 		fail(err)
 	}
 	fmt.Println("wrote", flag.Arg(0)+".sig")
+}
+
+// Match the key compiled into the updater; do not publish signatures that
+// installed clients will reject.
+func checkPublicKey(priv ed25519.PrivateKey, raw string) error {
+	if strings.TrimSpace(raw) == "" {
+		return nil // standalone CLI may sign without a supplied public key
+	}
+	pub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(raw))
+	if err != nil || len(pub) != ed25519.PublicKeySize || !priv.Public().(ed25519.PublicKey).Equal(ed25519.PublicKey(pub)) {
+		return fmt.Errorf("UPDATE_PUBLIC_KEY does not match UPDATE_SIGNING_KEY")
+	}
+	return nil
 }
 
 func fail(err error) {

@@ -20,6 +20,8 @@ type Job struct {
 	started time.Time
 	partial string
 	logBase int
+
+	finished time.Time
 	// progress is 0-100, or -1 when unknown; stage is a short friendly label.
 	progress       int
 	stage          string
@@ -45,6 +47,8 @@ var (
 )
 
 const maxJobLines = 20000
+const maxJobLineBytes = 16 << 10
+const finishedJobRetention = 24 * time.Hour
 
 func randHex(n int) string {
 	b := make([]byte, n)
@@ -55,6 +59,7 @@ func randHex(n int) string {
 func newJob(kind string, fn func(j *Job) error) *Job {
 	j := &Job{ID: randHex(8), Kind: kind, started: time.Now(), progress: -1, spanHi: 100}
 	jobsMu.Lock()
+	pruneFinishedJobsLocked(time.Now())
 	jobs[j.ID] = j
 	jobsMu.Unlock()
 	rememberTask(taskSummary{j.ID, j.Kind, "running", -1, j.started})
@@ -67,6 +72,26 @@ func newJob(kind string, fn func(j *Job) error) *Job {
 		j.finish(fn(j))
 	}()
 	return j
+}
+
+// Keep active jobs and recent completed job logs. Task summaries remain
+// in the durable history after old verbose logs are released.
+func pruneFinishedJobsLocked(now time.Time) {
+	for id, job := range jobs {
+		job.mu.Lock()
+		expired := job.done && !job.finished.IsZero() && now.Sub(job.finished) > finishedJobRetention
+		job.mu.Unlock()
+		if expired {
+			delete(jobs, id)
+		}
+	}
+}
+
+func boundedLogLine(s string) string {
+	if len(s) <= maxJobLineBytes {
+		return s
+	}
+	return s[:maxJobLineBytes] + " [line truncated]"
 }
 
 func getJob(id string) *Job {
@@ -86,7 +111,7 @@ func (j *Job) addLine(s string) {
 		j.logBase += dropped
 		j.lines = append([]string(nil), j.lines[dropped:]...)
 	}
-	j.lines = append(j.lines, s)
+	j.lines = append(j.lines, boundedLogLine(s))
 	cb := j.onLine
 	j.mu.Unlock()
 	if cb != nil {
@@ -176,7 +201,7 @@ func (j *Job) Write(p []byte) (int, error) {
 	parts := strings.Split(s, "\n")
 	lines := parts[:len(parts)-1]
 	for i, l := range lines {
-		lines[i] = stripANSI(l)
+		lines[i] = boundedLogLine(stripANSI(l))
 		if len(j.lines) >= maxJobLines {
 			dropped := len(j.lines) - maxJobLines/2
 			j.logBase += dropped
@@ -184,7 +209,7 @@ func (j *Job) Write(p []byte) (int, error) {
 		}
 		j.lines = append(j.lines, lines[i])
 	}
-	j.partial = parts[len(parts)-1]
+	j.partial = boundedLogLine(parts[len(parts)-1])
 	cb := j.onLine
 	j.mu.Unlock()
 	if cb != nil {
@@ -202,6 +227,7 @@ func (j *Job) finish(err error) {
 		j.partial = ""
 	}
 	j.done = true
+	j.finished = time.Now()
 	if err == nil {
 		j.progress = 100
 		if len(j.steps) > 0 {

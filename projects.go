@@ -135,7 +135,7 @@ func ensureProjects() {
 	if len(snapshotConfig().Sites) == 0 {
 		return
 	}
-	_ = withConfig(func(c *Config) error {
+	saveHousekeeping("project folder assignments", func(c *Config) error {
 		assignFolders(c)
 		return nil
 	})
