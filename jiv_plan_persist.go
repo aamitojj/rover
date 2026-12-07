@@ -13,6 +13,7 @@ import (
 // The directory is set once at application startup. Tests that do not start
 // the application have no on-disk plan store.
 var planStoreDir string
+var planStoreErr error
 
 type storedJivPlan struct {
 	Plan *Plan             `json:"plan"`
@@ -127,6 +128,7 @@ func recoverStoredPlan(dir, id string) (*Plan, error) {
 func initPlanStore() {
 	dir, err := configDir()
 	if err != nil {
+		planStoreErr = err
 		log.Printf("Jiv plan recovery unavailable: %v", err)
 		return
 	}
@@ -157,6 +159,9 @@ func initPlanStore() {
 func checkpointPlan(p *Plan) error {
 	planMu.Lock()
 	defer planMu.Unlock()
+	if planStoreErr != nil {
+		return planStoreErr
+	}
 	if planStoreDir == "" {
 		return nil
 	}

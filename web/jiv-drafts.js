@@ -29,6 +29,12 @@ route(/^\/jiv-drafts$/, async () => {
         const status = document.createElement("p");
         status.textContent = task.state + " · " + completed.length + "/" + (completed.length + remaining.length) + " drafts saved" + (task.keep_running ? " · Overnight enabled" : "");
         card.append(status);
+        if (task.last_error) {
+          const warning = document.createElement("p");
+          warning.className = "small muted";
+          warning.textContent = task.last_error + (task.state === "queued" && task.retry_after ? " Next eligible retry: " + new Date(task.retry_after).toLocaleString() : "");
+          card.append(warning);
+        }
         const progress = document.createElement("progress");
         progress.max = completed.length + remaining.length || 1;
         progress.value = completed.length;
