@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -24,7 +25,7 @@ func TestConfigMutationRollback(t *testing.T) {
 	if err := os.WriteFile(blocked, []byte("blocked"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CONFIG_DIR", blocked)
+	t.Setenv("ROVER_CONFIG_DIR", blocked)
 	if err := withConfig(func(c *Config) error {
 		c.SSHUser = "unsaved"
 		return nil
@@ -64,5 +65,17 @@ func TestAnalyticsConcurrentSalt(t *testing.T) {
 	}
 	if err := recordEvent(analyticsEvent{Site: "test", Day: "../other"}); err == nil {
 		t.Fatal("invalid analytics day accepted")
+	}
+}
+
+func TestJobLogByteLimit(t *testing.T) {
+	j := &Job{}
+	j.Logf("%s", strings.Repeat("x", 1<<20))
+	if got := j.Lines(1); len(got) != 1 || len(got[0]) > maxJobLineBytes+32 {
+		t.Fatal("unbounded log line")
+	}
+	_, _ = j.Write([]byte(strings.Repeat("x", 1<<20)))
+	if len(j.partial) > maxJobLineBytes+32 {
+		t.Fatal("unbounded partial log")
 	}
 }

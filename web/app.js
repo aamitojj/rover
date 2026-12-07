@@ -111,15 +111,20 @@ function jobPanel(id, el, opt) {
   return new Promise(resolve => {
     const tick = async () => {
       let j;
-      try { j = await api("GET", `/api/jobs/${id}?from=${from}`); } catch (e) { pre.textContent += "\n[" + e.message + "]\n"; setTimeout(tick, 2000); return; }
-      if (j.lines.length) { pre.textContent += j.lines.join("\n") + "\n"; pre.scrollTop = pre.scrollHeight; }
+      if (!el.isConnected) { resolve({done:false,error:"View closed; job may continue. Open Task History to check."}); return; }
+      try { j = await api("GET", `/api/jobs/${id}?from=${from}`); } catch (e) {
+        pre.textContent = (pre.textContent + "\n[" + e.message + "]\n").slice(-262144);
+        if (e.status === 404 || e.message.startsWith("Session expired")) { resolve({done:false,error:e.message}); return; }
+        setTimeout(tick, 2000); return;
+      }
+      if (j.lines.length) { pre.textContent = (pre.textContent + j.lines.join("\n") + "\n").slice(-262144); pre.scrollTop = pre.scrollHeight; }
       from = j.next;
       if (j.steps && j.steps.length) {
         list.classList.remove("hidden");
         list.innerHTML = j.steps.map((s, i) => `<li class="${j.done && !j.error ? "done" : i < j.step ? "done" : i === j.step ? (j.error ? "fail" : "cur") : ""}">${i < j.step || (j.done && !j.error) ? "&#10004;" : i === j.step ? (j.error ? "&#10006;" : "&#9654;") : "&#9675;"} ${esc(s)}</li>`).join("");
       }
       if (j.stage) stageEl.textContent = j.stage;
-      if (j.progress > 0) { bar.classList.remove("indet"); bar.firstElementChild.style.width = Math.round(j.progress * 100) + "%"; }
+      if (j.progress >= 0) { bar.classList.remove("indet"); bar.firstElementChild.style.width = Math.min(100, Math.max(0, Math.round(j.progress))) + "%"; }
       if (j.done) {
         $(".spin", el) && $(".spin", el).remove();
         bar.classList.add("hidden");

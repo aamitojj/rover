@@ -37,7 +37,7 @@ var (
 
 var errStepWaiting = errors.New("waiting for you")
 
-func startPlan(p *Plan) {
+func startPlan(p *Plan) error {
 	start := false
 	planUpdate(func() {
 		if !p.running && (p.State == "running") {
@@ -47,9 +47,21 @@ func startPlan(p *Plan) {
 		}
 	})
 	if start {
+		if err := checkpointPlan(p); err != nil {
+			stopForPlanCheckpoint(p, err)
+			planUpdate(func() {
+				p.running = false
+				if p.cancel != nil {
+					p.cancel()
+				}
+			})
+			rememberPlan(p)
+			return err
+		}
 		rememberPlan(p)
 		go runPlan(p)
 	}
+	return nil
 }
 
 func runPlan(p *Plan) {

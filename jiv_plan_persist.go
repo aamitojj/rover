@@ -136,6 +136,7 @@ func initPlanStore() {
 	entries, err := os.ReadDir(planStoreDir)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
+			planStoreErr = err
 			log.Printf("Jiv plan recovery unavailable: %v", err)
 		}
 		return

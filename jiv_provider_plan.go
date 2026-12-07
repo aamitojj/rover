@@ -107,6 +107,9 @@ func selectedProviderPlan(ctx context.Context, c *Config, t *aiTarget, q, site s
 			st.Risky = true
 		}
 	}
-	storePlan(p)
+	if err := storePlan(p); err != nil {
+		return nil, fmt.Errorf("could not save new plan: %w", err)
+	}
+	rememberPlan(p)
 	return p, nil
 }
