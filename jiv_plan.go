@@ -895,6 +895,10 @@ func registerPlanRoutes(mux *http.ServeMux) {
 				return
 			}
 			code, out := fn(p, req)
+			if err := checkpointPlan(p); err != nil {
+				stopForPlanCheckpoint(p, err)
+				code, out = 500, map[string]any{"error": "Could not save task progress: " + err.Error()}
+			}
 			rememberPlan(p)
 			if out == nil {
 				out = map[string]any{}

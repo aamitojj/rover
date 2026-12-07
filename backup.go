@@ -234,6 +234,7 @@ func backupTick(now time.Time) {
 }
 
 func registerBackupRoutes(mux *http.ServeMux) {
+	registerBackupRestoreRoutes(mux)
 	mux.HandleFunc("GET /api/backup", func(w http.ResponseWriter, r *http.Request) {
 		c := snapshotConfig()
 		b := backupSettings(&c)

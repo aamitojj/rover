@@ -60,6 +60,9 @@ func runPlan(p *Plan) {
 				p.cancel()
 			}
 		})
+		if err := checkpointPlan(p); err != nil {
+			stopForPlanCheckpoint(p, err)
+		}
 		rememberPlan(p)
 		// A confirmation can arrive just before the previous runner exits.
 		// Recheck the state under startPlan's lock instead of losing the wakeup.
@@ -107,6 +110,10 @@ func runPlan(p *Plan) {
 			}
 			st.State, st.Started = "running", time.Now().Format(time.RFC3339)
 		})
+		if err := checkpointPlan(p); err != nil {
+			stopForPlanCheckpoint(p, err)
+			return
+		}
 		if st == nil {
 			return
 		}
@@ -129,6 +136,10 @@ func runPlan(p *Plan) {
 			}
 			st.State, st.Result = "done", res
 		})
+		if err := checkpointPlan(p); err != nil {
+			stopForPlanCheckpoint(p, err)
+			return
+		}
 		stop := false
 		planUpdate(func() { stop = p.State == "failed" || p.State == "cancelled" })
 		if stop {

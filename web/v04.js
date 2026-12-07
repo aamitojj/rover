@@ -342,10 +342,28 @@ async function setBackups(el) {
     <label class="check"><input type="checkbox" id="bI" ${b.include_deploys ? "checked" : ""}> Also include every saved deploy <span class="muted small">(bigger files)</span></label>
     <p class="small">Last backup: <b>${esc(ago(b.last))}</b>${b.last_file ? ` &middot; <code>${esc(b.last_file)}</code> (${esc(humanSize(b.last_size || 0))})` : ""}</p>${b.last_error ? `<div class="alert bad small">${esc(b.last_error)}</div>` : ""}
     <div class="row"><button id="bS" class="primary">Save</button><button id="bN">Back up now</button></div><div id="bJob"></div>
-    ${(r.backups || []).length ? `<h3>Saved backups</h3><ul class="deploys">${r.backups.map(x => `<li><span class="grow"><code>${esc(x.name)}</code><div class="small muted">${esc(fmtTime(x.time))} &middot; ${esc(humanSize(x.size))}</div></span></li>`).join("")}</ul>` : ""}</div>
+    ${(r.backups || []).length ? `<h3>Saved backups</h3><ul class="deploys">${r.backups.map(x => `<li><span class="grow"><code>${esc(x.name)}</code><div class="small muted">${esc(fmtTime(x.time))} &middot; ${esc(humanSize(x.size))}</div></span><button class="sm" data-backup-inspect="${esc(x.name)}">Restore files</button></li>`).join("")}</ul>` : ""}<div id="bRestore"></div></div>
     <div class="card"><h2>Alerts</h2><p class="small muted">Every 10 minutes (when background checks are on) Rover opens each site and tells you in Notifications if it does not answer.</p>
     <div class="field" style="max-width:320px"><label for="bW">Warn me when the ${tip("HTTPS", "padlock certificate")} ends within</label><div class="row"><input id="bW" type="number" min="1" max="60" value="${esc(r.ssl_warn_days || 14)}" style="width:90px"> days</div></div>
     <button id="bWS">Save</button></div>`;
+  $("[data-backup-inspect]", el).forEach(btn => btn.onclick = () => busy(btn, async () => {
+    const name = btn.dataset.backupInspect;
+    const r = await api("POST", "/api/backup/inspect", {name});
+    const slot = $("#bRestore", el);
+    slot.innerHTML = '<p class="small muted">Create an isolated restore ZIP. Nothing is published or overwritten.</p>';
+    if (!r.projects.length) { slot.insertAdjacentHTML("beforeend", '<p>No current project files in this backup.</p>'); return; }
+    const select = document.createElement("select");
+    for (const folder of r.projects) { const opt = document.createElement("option"); opt.value = opt.textContent = folder; select.appendChild(opt); }
+    select.setAttribute("aria-label", "Project to restore");
+    const run = document.createElement("button");
+    run.textContent = "Create restore ZIP";
+    const result = document.createElement("div");
+    slot.append(select, run, result);
+    run.onclick = () => busy(run, async () => {
+      const x = await api("POST", "/api/backup/restore-export", {name, folder:select.value});
+      await jobPanel(x.job, result, {title:"Exporting project", doneTitle:"Restore ZIP saved"});
+    });
+  }));
   const save = () => api("POST", "/api/backup/settings", { every: $("#bE").value, dir: $("#bD").value.trim(), keep: +$("#bK").value, include_deploys: $("#bI").checked, ssl_warn_days: +$("#bW").value });
   $("#bS").onclick = (e) => busy(e.target, async () => { await save(); toast("Saved", "success"); });
   $("#bWS").onclick = (e) => busy(e.target, async () => { await save(); toast("Saved", "success"); });

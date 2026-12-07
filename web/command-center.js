@@ -6,7 +6,7 @@ route(/^\/command-center$/, async () => {
   const current = () => generation === ccGeneration && location.hash === "#/command-center";
   v.innerHTML = '<div class="head"><h1>Command Centre</h1></div><p class="muted" role="status">Loading local workspace…</p>';
   let running = false;
-  const taskRows = d => (d.tasks || []).map(t => `<tr><td>${esc(t.kind)}</td><td>${esc(t.state)}</td><td>${t.progress >= 0 ? `<progress max="100" value="${Math.min(100,t.progress)}" aria-label="Task progress"></progress> ${t.progress}%` : "Unknown"}</td><td>${esc(ago(t.started))}</td></tr>`).join("");
+  const taskRows = d => (d.tasks || []).map(t => `<tr><td>${esc(t.kind)}${t.kind === "Jiv plan" ? ` <button class="sm" data-cc-plan="${esc(t.id)}">Open</button>` : ""}</td><td>${esc(t.state)}</td><td>${t.progress >= 0 ? `<progress max="100" value="${Math.min(100,t.progress)}" aria-label="Task progress"></progress> ${t.progress}%` : "Unknown"}</td><td>${esc(ago(t.started))}</td></tr>`).join("");
   const refresh = async () => {
     if (!current() || running) return;
     running = true;
@@ -22,6 +22,19 @@ route(/^\/command-center$/, async () => {
       <div class="card"><h2>AI usage · this session</h2><p class="small muted">Free-only routing request counts, not a billing statement. No prompts or API keys are recorded.</p><div style="overflow:auto"><table><thead><tr><th>Provider</th><th>Attempts</th><th>Success</th><th>Failures</th><th>Limit events</th></tr></thead><tbody>${(d.ai_usage||[]).map(u=>`<tr><td>${esc(u.provider)}</td><td>${u.attempts}</td><td>${u.success}</td><td>${u.failures}</td><td>${u.limited}</td></tr>`).join("")||'<tr><td colspan="5">No free-mode requests yet.</td></tr>'}</tbody></table></div><a class="btn sm" href="#/jiv">Choose AI mode</a></div>
       <div class="card"><h2>Quick actions</h2><div class="row"><a class="btn" href="#/projects">Projects</a><a class="btn" href="#/deploys">Deployment history</a><a class="btn" href="#/testing">Test website</a><a class="btn" href="#/analytics">Analytics</a><a class="btn" href="#/settings/updates">Updates</a></div></div>`;
       $("#ccRefresh").onclick = refresh;
+      v.insertAdjacentHTML("beforeend", '<div id="ccPlan"></div>');
+      $("#ccTaskRows").onclick = async e => {
+        const b = e.target.closest("[data-cc-plan]");
+        if (!b) return;
+        try {
+          const r = await api("GET", `/api/jiv/plans/${encodeURIComponent(b.dataset.ccPlan)}`);
+          if (!current()) return;
+          const slot = $("#ccPlan");
+          slot.replaceChildren(planEl(r.plan));
+          slot.scrollIntoView({block:"nearest"});
+          plan8Poll(r.plan.id);
+        } catch (x) { if (current()) toast(x.message, "error"); }
+      };
     } catch(e) {
       if(current()) v.innerHTML = `<div class="alert bad">${esc(e.message)}</div><button id="ccRetry">Retry</button>`;
       if(current() && $("#ccRetry")) $("#ccRetry").onclick = refresh;

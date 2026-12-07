@@ -64,6 +64,7 @@ func main() {
 		log.Printf("warning: could not read config: %v", err)
 	}
 	initTaskHistory()
+	initPlanStore()
 	if welcomeRename {
 		notify("info", "", "Dilreet is now called Rover. Your projects, settings and servers came along; nothing changes on your servers.")
 	}
