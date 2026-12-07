@@ -1,5 +1,5 @@
 {
-  "version": "0.10.0-beta.4",
+  "version": "0.10.0-beta.5",
   "prerelease": true,
-  "notes": "Nginx Direct compatibility: optional preview TLS, saved-key reconnect, detailed SSH diagnostics, engine-aware restart and domain routing, full archive redeployment to prevent missing files, hosting status fixes and HTTPS verification. Automated tests and Windows build passed. Live Oracle publishing, direct project deletion and per-site traffic logs remain outstanding."
+  "notes": "Stage 1 hosting stability preview: bounded SSH handshakes and heartbeat recovery, safe archive retries, rollback snapshots, Nginx Direct enable/disable/delete, project logs, managed HTTPS and renewal setup, scoped SELinux handling, existing Rover-managed site import, persisted server credentials, and source audit release gates. Automated tests and Windows build passed. Live Oracle, real certificate renewal and Windows installation/update testing still required; this is a prerelease, not a stable release."
 }
