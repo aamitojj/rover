@@ -56,4 +56,4 @@ route(/^\/jiv-pool$/, async () => {
   };
   $p("poolRefresh").onclick = refresh;
   await refresh();
-}, "jiv");
+}, "jiv-pool");

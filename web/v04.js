@@ -58,23 +58,24 @@ route(/^\/dashboard$/, async () => {
   const showList = !d.setup_hidden && (d.checklist || []).some(x => !x.done);
   const lvl = { fail: "bad", warn: "warn", info: "info" };
   v.innerHTML = `<div class="head"><div><h1 style="margin:0">Dashboard</h1><p class="muted" style="margin:4px 0 0">Manage your hosting, projects, cloud services and AI in one place.</p></div><span class="grow"></span><a class="btn" href="#/command-center">Command Centre</a><a class="btn" href="#/new/template">Start from a template</a><a class="btn primary" href="#/new">+ Add new project</a></div>
-    <div class="stats">
-      <a class="stat" href="#/projects"><b>${c.total || 0}</b><span>Projects</span></a>
-      <a class="stat ok" href="#/projects?status=live"><b>${c.live || 0}</b><span>Online</span></a>
-      <a class="stat ${c.down ? "bad" : ""}" href="#/projects?status=down"><b>${c.down || 0}</b><span>Need help</span></a>
-      <a class="stat" href="#/domains"><b>${c.domains || 0}</b><span>Own web addresses</span></a>
+    <div class="stats forge-stats">
+      <a class="stat" href="#/projects"><span class="forge-stat-label">${ic("box")} Projects</span><b>${c.total || 0}</b><span>Registered projects</span></a>
+      <a class="stat ok" href="#/projects?status=live"><span class="forge-stat-label">${ic("shield-check")} Online</span><b>${c.live || 0}</b><span>Known live projects</span></a>
+      <a class="stat ${c.down ? "bad" : ""}" href="#/projects?status=down"><span class="forge-stat-label">${ic("activity")} Attention</span><b>${c.down || 0}</b><span>Known down projects</span></a>
+      <a class="stat" href="#/domains"><span class="forge-stat-label">${ic("globe")} Domains</span><b>${c.domains || 0}</b><span>Own web addresses</span></a>
     </div>
     <div class="grid2">
-      <div class="card"><div class="card-head"><h2>Hosting overview</h2><span class="grow"></span><a class="btn sm" href="#/hosting">Manage servers</a></div>
+      <div class="card"><div class="card-head"><h2>${ic("server")} Hosting overview</h2><span class="grow"></span><a class="btn sm" href="#/hosting">Manage servers</a></div>
         <div class="row"><span class="badge ${d.connected ? "ok" : "muted"}">${d.connected ? "SSH connected" : d.server_ip ? "SSH disconnected" : "No remote server"}</span><span class="small muted">${esc(d.server_ip || "")}</span></div>
         <p>Hosting engine: <b>${esc(d.hosting_engine || "Not configured")}</b> &middot; ${d.server_count || 0} saved servers</p>
         <div class="row"><a class="btn sm" href="#/setup">Hosting setup</a><a class="btn sm" href="#/thispc">Host on this PC</a><a class="btn sm" href="#/monitor">Server monitoring</a></div>
       </div>
-      <div class="card"><div class="card-head"><h2>Cloud &amp; AI workspace</h2><span class="grow"></span><a class="btn sm" href="#/integrations">Integrations</a></div>
+      <div class="card"><div class="card-head"><h2>${ic("cpu")} Cloud &amp; AI workspace</h2><span class="grow"></span><a class="btn sm" href="#/integrations">Integrations</a></div>
         <p><b>${d.integration_count || 0}</b> saved Integration Centre accounts. Connect and test providers independently.</p>
-        <div class="row"><a class="btn sm" href="#/analytics">Website analytics</a><a class="btn sm" href="#/jiv">Ask Jiv</a><a class="btn sm" href="#/settings/backups">Backups</a></div>
+        <div class="row"><a class="btn sm" href="#/analytics">Website analytics</a><a class="btn sm" href="#/jiv">Ask Jiv</a><a class="btn sm" href="#/jiv-workbench">Workbench</a><a class="btn sm" href="#/settings/backups">Backups</a></div>
       </div>
     </div>
+    <div id="forgeDash" class="forge-dash-grid" aria-label="Live analytics and task summaries"></div>
     ${showList ? `<div class="card checklist"><div class="card-head"><h2>Getting started</h2><span class="badge accent">${done} of ${all} required done</span><span class="grow"></span><button class="ghost sm" id="hideSetup">Hide this</button></div>
       <div class="progress"><div style="width:${Math.round(done / Math.max(all, 1) * 100)}%"></div></div>
       <ol class="todo">${d.checklist.map(x => `<li class="${x.done ? "done" : ""}"><span class="tick" aria-hidden="true">${x.done ? "&#10004;" : ""}</span><span class="grow"><b>${esc(x.title)}</b>${x.optional && !/optional/i.test(x.title) ? ` <span class="muted small">(optional)</span>` : ""}<div class="small muted">${esc(x.text)}</div></span>${x.done ? "" : `<a class="btn sm" href="${esc(x.href)}">${x.id === "hosting" ? "Choose engine" : x.id === "ai" ? "Connect AI" : "Open"}</a>`}</li>`).join("")}</ol></div>` : ""}
@@ -82,15 +83,16 @@ route(/^\/dashboard$/, async () => {
       <div class="card"><div class="card-head"><h2>Needs your attention</h2><span class="grow"></span><button class="sm ghost" id="checkAll" title="Open every site now and check it answers">Check all sites now</button></div>
         ${(d.attention || []).length ? `<ul class="attn">${d.attention.map((a, i) => `<li class="lv-${esc(a.level)}"><span class="badge ${lvl[a.level] || ""}">${a.level === "fail" ? "Problem" : a.level === "warn" ? "Check" : "Tip"}</span><span class="grow"><b>${a.name ? `<a href="#/project/${esc(a.slug)}">${esc(a.name)}</a>: ` : ""}${esc(a.title)}</b><div class="small muted">${esc(a.text)}</div></span>${a.fix ? `<button class="sm ${a.level === "fail" ? "primary" : ""}" data-fix="${i}">${esc(a.fix.label)}</button>` : ""}</li>`).join("")}</ul>` : `<div class="empty small">&#127881; All good. Nothing needs your attention.</div>`}
         <div id="dJob"></div></div>
-      <div class="card"><div class="card-head"><h2>&#9733; Pinned projects</h2></div>
+      <div class="card"><div class="card-head"><h2>${ic("star")} Pinned projects</h2></div>
         ${(d.pinned || []).length ? `<ul class="deploys">${d.pinned.map(p => `<li>${thumb(p.name)}<span class="grow"><a href="#/project/${esc(p.slug)}"><b>${esc(p.name)}</b></a><div class="small muted">${esc(p.domain || (p.instant_url || "").replace(/^https?:\/\//, "") || "no address yet")}</div></span>${statusBadge(p)}</li>`).join("")}</ul>` : `<div class="empty small">Click the &#9734; star on a project to keep it here.</div>`}</div>
     </div>
-    <div class="card"><div class="card-head"><h2>Recent deploys</h2><span class="grow"></span><a class="small" href="#/deploys">See all &rarr;</a></div>
+    <div class="card"><div class="card-head"><h2>${ic("rocket")} Recent deploys</h2><span class="grow"></span><a class="small" href="#/deploys">See all &rarr;</a></div>
       ${(d.recent || []).length ? `<ul class="deploys">${d.recent.map(r => `<li><span class="grow"><a href="#/project/${esc(r.slug)}/deploys"><b>${esc(r.name)}</b></a> ${r.live ? `<span class="badge ok">Live</span>` : ""}${r.status === "failed" ? `<span class="badge bad">failed</span>` : ""}<div class="small muted">${esc(ago(r.time))} &middot; ${esc(srcLabel[r.source] || r.source || "")} &middot; ${r.files || 0} files</div></span></li>`).join("")}</ul>` : `<div class="empty small">No deploys yet. <a href="#/new">Publish your first site</a>.</div>`}</div>
     <div class="grid2">
       <div class="card"><h2>Backups</h2>${(d.backup || {}).every && d.backup.every !== "off" ? `<p>Automatic backup: <b>${esc(d.backup.every)}</b>. Last: ${esc(ago(d.backup.last))}</p>` : `<p class="muted">Automatic backups are off.</p>`}<a class="btn sm" href="#/settings/backups">Backup settings</a></div>
       <div class="card"><h2>Help</h2><p class="small">New here? Read the short <a href="#/guide">guide</a>, or ask <a href="#/jiv">Jiv</a>, the built-in assistant, in plain words.</p></div>
     </div>`;
+  if (typeof window.forgeDashboard === "function") window.forgeDashboard(v.querySelector("#forgeDash"));
   if ($("#hideSetup")) $("#hideSetup").onclick = async () => { await api("POST", "/api/setup/hide", { hidden: true }).catch(err); rerender(); };
   $("#checkAll").onclick = (e) => busy(e.target, async () => { await api("POST", "/api/health/run", {}); toast("All sites checked", "success"); rerender(); });
   $$("[data-fix]", v).forEach(b => b.onclick = () => runFix(d.attention[+b.dataset.fix], b));
