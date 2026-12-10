@@ -33,7 +33,7 @@ func TestScheduleTargetDrift(t *testing.T) {
 }
 
 func TestSchedulePersistentClaim(t *testing.T) {
-	t.Setenv("CONFIG_DIR", t.TempDir())
+	isolate(t) // temp ROVER_CONFIG_DIR; plain CONFIG_DIR is ignored by envOr
 	s := scheduledDeploy{ID: "test-id", Slug: "test", Draft: "20261207-120000_abcdef", State: "running"}
 	if err := saveScheduled(s); err != nil {
 		t.Fatal(err)
