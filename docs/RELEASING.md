@@ -54,21 +54,39 @@ A version with a dash, like `v0.7.0-beta.1`, is published as a pre-release.
 
 ## Signed releases (required for stable)
 
-SHA256SUMS.txt protects against broken downloads. Stable releases also require a matching
-Ed25519 signing key and public key. Betas may be unsigned only if neither key is configured.
-The build refuses mismatched signing credentials. Configure the pair once:
+SHA256SUMS.txt protects against broken downloads. Every Rover build from source now also
+carries the Ed25519 release public key, `defaultUpdatePublicKey` in `update.go`, so it does
+not depend on a build-time variable. While that key is present, Rover installs an update only
+if the release has `SHA256SUMS.txt.sig`, a valid signature of `SHA256SUMS.txt` made with the
+matching private key. An empty `-ldflags "-X main.updatePublicKey="` value, which happens
+when the repository variable is unset, falls back to the built-in key and never turns the
+check off.
 
-1. On any PC with Go: `go run ./tools/signsums -keygen`. It prints two lines.
-2. In GitHub: *Settings → Secrets and variables → Actions*:
-   * **Secrets → New repository secret** `UPDATE_SIGNING_KEY` = the first (private) value.
-   * **Variables → New repository variable** `UPDATE_PUBLIC_KEY` = the second (public) value.
-3. Publish the next release as usual. It now also has `SHA256SUMS.txt.sig`, and the
-   `rover.exe` inside carries the public key.
+Because of this, **every release, stable or beta, must be signed**. The publish job in
+`.github/workflows/build.yml` fails if the `UPDATE_SIGNING_KEY` secret is missing, so an
+unsigned release cannot go out and strand installed copies.
 
-From then on, copies built with the key refuse any update that is not signed with the
-matching private key. Keep the private key safe: if you lose it, people must install the
-next version by hand. Copies built before you added the key (or without it) keep working
-with SHA256SUMS.txt only.
+Configure it once:
+
+1. Make a key pair on any PC with Go: `go run ./tools/signsums -keygen`. It prints two lines.
+   Keep both in a private place outside the repository.
+2. Put the public value into `const defaultUpdatePublicKey` in `update.go` and commit it.
+   It is public, so it is safe to commit. Never commit the private value.
+3. In GitHub: *Settings → Secrets and variables → Actions*:
+   * **Secrets → New repository secret** `UPDATE_SIGNING_KEY` = the private value (the
+     base64 32-byte seed, the first line from `-keygen`).
+   * **Variables → New repository variable** `UPDATE_PUBLIC_KEY` is optional. If you set it,
+     use the public value. The publish job checks that it equals `defaultUpdatePublicKey`
+     and stops if they differ. The signing tool also checks that the private secret matches.
+4. Publish the next release as usual. It now also has `SHA256SUMS.txt.sig`.
+
+Keep the private key safe: if you lose it, people must install the next version by hand.
+If you ever replace the key pair, update `defaultUpdatePublicKey` and the secret together.
+
+**Older installs:** Rover 0.9.2 and the 0.10.0 betas were built without a key. They check
+`SHA256SUMS.txt` (and GitHub's digest) only and ignore `SHA256SUMS.txt.sig`, so they can
+update to a signed release as before. Once someone is on a build with the built-in key,
+every later update must be signed.
 
 ## What the build does (for reference)
 

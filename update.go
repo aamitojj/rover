@@ -46,11 +46,28 @@ const defaultUpdateRepo = "aamitojj/rover"
 // updateAPI is the GitHub REST API base (a var so tests can point it at a mock).
 var updateAPI = "https://api.github.com"
 
-// updatePublicKey is an optional base64 ed25519 public key. When a build sets
-// it (-ldflags "-X main.updatePublicKey=..."), every release must also carry
-// SHA256SUMS.txt.sig, a signature of SHA256SUMS.txt made with the private key.
-// See docs/RELEASING.md.
-var updatePublicKey = ""
+// defaultUpdatePublicKey is the base64 ed25519 release-signing public key
+// compiled into every Rover build from source, so update verification does not
+// depend on a build-time variable. The matching private key is never in the
+// repository. See docs/RELEASING.md ("Signed releases").
+const defaultUpdatePublicKey = "Aka6TcV+1CZ8KTIiB8uCgRUzVSArviMOvWpKbPrjqjI="
+
+// updatePublicKey is the base64 ed25519 public key this build trusts. While it
+// is set, every release must also carry SHA256SUMS.txt.sig, a signature of
+// SHA256SUMS.txt made with the private key. Builds used to get it only from
+// -ldflags "-X main.updatePublicKey=..." (the repository variable
+// UPDATE_PUBLIC_KEY). An empty value, for example from that flag when the
+// variable is unset, never turns verification off: effectiveUpdatePublicKey
+// falls back to the default.
+var updatePublicKey = defaultUpdatePublicKey
+
+// effectiveUpdatePublicKey returns the key used to verify release signatures.
+func effectiveUpdatePublicKey() string {
+	if k := strings.TrimSpace(updatePublicKey); k != "" {
+		return k
+	}
+	return defaultUpdatePublicKey
+}
 
 // updateGOOS picks the download kind (a var so tests can act as Windows).
 var updateGOOS = runtime.GOOS
@@ -536,7 +553,7 @@ func expectedSum(ctx context.Context, r *ghRelease, a *ghAsset) (string, error) 
 	if _, err := download(ctx, sa.URL, 1<<20, &buf); err != nil {
 		return "", fmt.Errorf("download SHA256SUMS.txt: %w", err)
 	}
-	if updatePublicKey != "" {
+	if effectiveUpdatePublicKey() != "" {
 		if err := verifySumsSignature(ctx, r, buf.Bytes()); err != nil {
 			return "", err
 		}
@@ -552,7 +569,7 @@ func expectedSum(ctx context.Context, r *ghRelease, a *ghAsset) (string, error) 
 }
 
 func verifySumsSignature(ctx context.Context, r *ghRelease, sums []byte) error {
-	pub, err := base64.StdEncoding.DecodeString(updatePublicKey)
+	pub, err := base64.StdEncoding.DecodeString(effectiveUpdatePublicKey())
 	if err != nil || len(pub) != ed25519.PublicKeySize {
 		return errors.New("the built-in update key is invalid")
 	}
@@ -841,7 +858,7 @@ func updateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/update/status", func(w http.ResponseWriter, r *http.Request) {
 		c := snapshotConfig()
 		u := updateSettings(&c)
-		writeJSON(w, 200, map[string]any{"current": Version, "info": cachedUpdateInfo(), "settings": u, "auto_check": autoCheckOn(u), "installed": installedCopy(), "os": updateGOOS, "signed": updatePublicKey != ""})
+		writeJSON(w, 200, map[string]any{"current": Version, "info": cachedUpdateInfo(), "settings": u, "auto_check": autoCheckOn(u), "installed": installedCopy(), "os": updateGOOS, "signed": effectiveUpdatePublicKey() != ""})
 	})
 	mux.HandleFunc("GET /api/update/check", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
