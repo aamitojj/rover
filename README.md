@@ -394,6 +394,10 @@ version from `https://cdn.coollabs.io/coolify/versions.json`. Coolify's API has
 no "upgrade" endpoint. Your websites keep running while the dashboard restarts.
 
 ---
+**Testing before a stable release:** [docs/WINDOWS-TEST-CHECKLIST.md](docs/WINDOWS-TEST-CHECKLIST.md)
+is a tick-box checklist to run on a Windows PC (install, upgrade from 0.9.2, signed updates,
+Integrations, Nginx Direct on Oracle, scheduled deploys, Jiv, overnight mode, uninstall).
+
 ## Command-line flags
 
 ```

@@ -88,6 +88,11 @@ If you ever replace the key pair, update `defaultUpdatePublicKey` and the secret
 update to a signed release as before. Once someone is on a build with the built-in key,
 every later update must be signed.
 
+Before publishing stable 0.10.0, run the hands-on checks in
+[WINDOWS-TEST-CHECKLIST.md](WINDOWS-TEST-CHECKLIST.md) on a Windows PC: clean install, upgrade
+from 0.9.2, signed and unsigned updates, Integrations, Nginx Direct on Oracle, and the Jiv
+features.
+
 ## What the build does (for reference)
 
 `.github/workflows/build.yml` runs the tests (gofmt, vet for Linux and Windows,
