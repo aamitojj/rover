@@ -32,7 +32,7 @@ func TestContactInputAllowlist(t *testing.T) {
 }
 
 func TestContactHTTPPersistence(t *testing.T) {
-	t.Setenv("CONFIG_DIR", t.TempDir())
+	isolate(t) // temp ROVER_CONFIG_DIR; plain CONFIG_DIR is ignored by envOr
 	body := url.Values{"email": {"reader@example.com"}, "message": {"Hello"}, "consent": {"yes"}}.Encode()
 	r := httptest.NewRequest("POST", "https://test.local/__rover/contact", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")

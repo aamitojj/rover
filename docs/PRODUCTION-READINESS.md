@@ -21,7 +21,7 @@ cloud resources for validation without explicit approval.
 Automated gates now include real Nginx HTTP smoke tests, native Windows regression tests,
 workspace allocation/throughput measurements and clean install/replacement/uninstall smoke tests.
 These runner tests do not prove migration from an existing installation or production performance.
-Stable publishing requires matching Ed25519 signing credentials configured by the owner.
+The release public key is built into the app (`defaultUpdatePublicKey` in `update.go`). Every release, stable or beta, must be signed with the matching `UPDATE_SIGNING_KEY` secret, which the owner adds on GitHub; the publish job stops if it is missing.
 
 One-time scheduled deployments and This PC contact collection are implemented,
 but require real environment tests. Remote Nginx/Coolify forms, larger autonomous

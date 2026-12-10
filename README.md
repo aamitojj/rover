@@ -101,7 +101,7 @@ command line or GitHub.
 * **Automatic updates from GitHub Releases.** *Settings → Updates*: **Check now**, check
   automatically (daily and at start-up, on by default), ask first or install by itself,
   Stable or Beta channel, *Remind me later* and *Skip this version*. Downloads are checked
-  against `SHA256SUMS.txt` (and an optional ed25519 signature) before anything is installed.
+  against `SHA256SUMS.txt` (and its ed25519 signature) before anything is installed.
   No account or token is needed; with no internet Rover simply says so and carries on.
   Publishing a release is one button on GitHub: see [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -376,9 +376,9 @@ public API, so no account or token is needed.
 * **Channel:** *Stable* uses only normal releases. *Beta* also offers pre-releases.
 * **Safety:** downloads come only from github.com / githubusercontent.com over HTTPS.
   Rover downloads `SHA256SUMS.txt` from the same release and refuses the update if the
-  file's SHA-256 does not match it (or GitHub's own digest for the file). Builds that carry a
-  public key (`-X main.updatePublicKey=…`) also require a valid ed25519 signature
-  (`SHA256SUMS.txt.sig`). A release without `SHA256SUMS.txt` is never installed.
+  file's SHA-256 does not match it (or GitHub's own digest for the file). Builds with the
+  built-in public key (`defaultUpdatePublicKey` in `update.go`, all builds from source)
+  also require a valid ed25519 signature (`SHA256SUMS.txt.sig`). A release without `SHA256SUMS.txt` is never installed.
 * **How it installs:** installed copies (with `unins000.exe` next to the exe) run the new
   `Rover-Setup-x.y.z.exe` silently (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`), which
   closes Rover, updates it and starts it again. Portable copies download `rover.exe`,
@@ -394,6 +394,10 @@ version from `https://cdn.coollabs.io/coolify/versions.json`. Coolify's API has
 no "upgrade" endpoint. Your websites keep running while the dashboard restarts.
 
 ---
+**Testing before a stable release:** [docs/WINDOWS-TEST-CHECKLIST.md](docs/WINDOWS-TEST-CHECKLIST.md)
+is a tick-box checklist to run on a Windows PC (install, upgrade from 0.9.2, signed updates,
+Integrations, Nginx Direct on Oracle, scheduled deploys, Jiv, overnight mode, uninstall).
+
 ## Command-line flags
 
 ```
@@ -456,7 +460,7 @@ development-only fake Coolify API used for end-to-end tests.
 | `jiv_pack.go`, `dlpack/` | 0.8: offline packs (`.dlpack`, split parts), import/export, offline installer brain |
 | `gpu.go`, `gpu_windows.go`, `gpu_other.go` | 0.8: graphics card detection and offload |
 | `web/rover.css`, `web/icons.js`, `web/ui08.js`, `web/fonts/` | 0.8: design system, icon sprite (Lucide, Simple Icons), icon decorator, Inter |
-| `tools/signsums` | optional ed25519 signing of release checksums |
+| `tools/signsums` | ed25519 signing of release checksums (`-keygen` makes a key pair) |
 | `web/` | the embedded UI (no external assets) |
 
 ## Known limitations (v0.3)

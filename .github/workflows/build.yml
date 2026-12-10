@@ -24,8 +24,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - name: Decode icons
         shell: bash
@@ -56,7 +56,7 @@ jobs:
         run: |
           set -o pipefail
           go test -run '^$' -bench '^BenchmarkWorkspaceSnapshot$' -benchtime=3x -benchmem . | tee performance-baseline.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && hashFiles('performance-baseline.txt') != '' }}
         with:
           name: performance-baseline
@@ -76,7 +76,7 @@ jobs:
         run: |
           set -o pipefail
           python3 tools/audit_source.py | tee source-audit.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && hashFiles('source-audit.txt') != '' }}
         with:
           name: source-audit
@@ -84,7 +84,7 @@ jobs:
       - name: Report test coverage
         if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
         run: go tool cover -func=coverage.out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
         with:
           name: test-coverage
@@ -93,8 +93,8 @@ jobs:
     needs: test
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - name: Decode icons
         shell: bash
@@ -147,7 +147,7 @@ jobs:
             }
           }
           if (Test-Path (Join-Path $dest "rover.exe")) { throw "Uninstall left the executable" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rover-${{ env.VER }}
           path: |
@@ -160,13 +160,13 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.version
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - name: Decode icons
         shell: bash
         run: for f in web/icon.png winres/icon.ico winres/icon.png web/fonts/inter-latin-wght-normal.woff2 web/fonts/inter-latin-ext-wght-normal.woff2; do tr -d "\r" < "$f.b64" | base64 -d > "$f"; done
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { pattern: "rover-*", merge-multiple: true }
       - name: Version
         shell: bash
@@ -191,7 +191,7 @@ jobs:
         run: |
           ls -l dist packs
           for f in dist/Rover-Offline-Setup-* packs/*; do s=$(stat -c %s "$f"); [[ $s -lt 2147483648 ]] || { echo "::error::$f is over 2 GiB"; exit 1; }; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: offline-${{ env.VER }}
           compression-level: 0
@@ -205,12 +205,12 @@ jobs:
     permissions:
       contents: write # publish the GitHub Release
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { path: art, pattern: "rover-*", merge-multiple: true }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { path: art, pattern: "offline-*", merge-multiple: true }
       - name: Files, old-name copies, checksums and release signature
         shell: bash
@@ -224,15 +224,24 @@ jobs:
           cp "Rover-Setup-$v.exe" "Dilreet-Setup-$v.exe"
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          if [[ "$v" != *-* && "$IN_PRE" != true ]]; then
-            [[ -n "$UPDATE_SIGNING_KEY" && -n "$UPDATE_PUBLIC_KEY" ]] || { echo "::error::Stable releases require matching update signing credentials"; exit 1; }
+          # Every build carries defaultUpdatePublicKey (update.go) and refuses
+          # releases without a valid SHA256SUMS.txt.sig, so every release,
+          # stable or beta, must be signed. The repository variable
+          # UPDATE_PUBLIC_KEY is optional; if set it must equal the built-in key.
+          EMBEDDED_PUB="$(sed -n 's/^const defaultUpdatePublicKey = "\(.*\)"$/\1/p' ../update.go)"
+          if [[ -z "$EMBEDDED_PUB" ]]; then
+            echo "::error::Could not read defaultUpdatePublicKey from update.go"; exit 1
           fi
-          if [[ -n "$UPDATE_SIGNING_KEY" || -n "$UPDATE_PUBLIC_KEY" ]]; then
-            [[ -n "$UPDATE_SIGNING_KEY" && -n "$UPDATE_PUBLIC_KEY" ]] || { echo "::error::Configure both signing variables, or neither for a beta"; exit 1; }
-            (cd .. && go run ./tools/signsums rel/SHA256SUMS.txt)
+          if [[ -n "$UPDATE_PUBLIC_KEY" && "$UPDATE_PUBLIC_KEY" != "$EMBEDDED_PUB" ]]; then
+            echo "::error::Repository variable UPDATE_PUBLIC_KEY differs from defaultUpdatePublicKey in update.go"; exit 1
           fi
+          export UPDATE_PUBLIC_KEY="$EMBEDDED_PUB"
+          if [[ -z "$UPDATE_SIGNING_KEY" ]]; then
+            echo "::error::The UPDATE_SIGNING_KEY secret is not set. Every Rover build carries the matching public key and refuses unsigned releases, so stable and beta releases must both be signed."; exit 1
+          fi
+          (cd .. && go run ./tools/signsums rel/SHA256SUMS.txt)
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.VER }}
           target_commitish: ${{ github.sha }}

@@ -62,6 +62,7 @@ type mockGH struct {
 	releases []map[string]any // newest first, like GitHub
 	files    map[string][]byte
 	hits     map[string]int
+	signWith ed25519.PrivateKey // when set, release() adds SHA256SUMS.txt.sig
 }
 
 func newMockGH(t *testing.T) *mockGH {
@@ -126,6 +127,11 @@ func (m *mockGH) release(tag string, pre bool, files map[string]string, sums *st
 		m.files[key] = []byte(text)
 		assets = append(assets, map[string]any{"name": "SHA256SUMS.txt", "size": len(text), "browser_download_url": m.srv.URL + "/dl/" + key})
 	}
+	if m.signWith != nil && (sums == nil || *sums != "") {
+		key := tag + "/SHA256SUMS.txt.sig"
+		m.files[key] = []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(m.signWith, []byte(text))) + "\n")
+		assets = append(assets, map[string]any{"name": "SHA256SUMS.txt.sig", "size": 89, "browser_download_url": m.srv.URL + "/dl/" + key})
+	}
 	rel := map[string]any{"tag_name": tag, "name": "Rover " + tag, "body": "## What's new\n- Faster deploys", "draft": false, "prerelease": pre, "published_at": "2026-11-20T10:00:00Z", "html_url": "https://github.com/o/r/releases/tag/" + tag, "assets": assets}
 	m.releases = append([]map[string]any{rel}, m.releases...)
 }
@@ -140,7 +146,18 @@ func updateTestSetup(t *testing.T) *mockGH {
 	updState.Lock()
 	updState.info, updState.notified, updState.auto = nil, "", ""
 	updState.Unlock()
-	return newMockGH(t)
+	// Since the release public key is built in, every release must be signed.
+	// Mock releases are signed with a throwaway test key that this build trusts.
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldKey := updatePublicKey
+	updatePublicKey = base64.StdEncoding.EncodeToString(pub)
+	t.Cleanup(func() { updatePublicKey = oldKey })
+	m := newMockGH(t)
+	m.signWith = priv
+	return m
 }
 
 func TestUpdateCheckNewerOlderSame(t *testing.T) {
@@ -254,6 +271,7 @@ func TestUpdateSignature(t *testing.T) {
 	updatePublicKey = base64.StdEncoding.EncodeToString(pub)
 	defer func() { updatePublicKey = old }()
 	installHook = func(kind, path string) error { os.Remove(path); return nil }
+	m.signWith = nil // publish this release unsigned
 	m.release("v0.7.0", false, map[string]string{"rover.exe": "signed"}, nil)
 	if err := updateJob("0.7.0")(&Job{ID: "t"}); err == nil || !strings.Contains(err.Error(), "not signed") {
 		t.Fatalf("unsigned release must be refused when a key is built in: %v", err)
