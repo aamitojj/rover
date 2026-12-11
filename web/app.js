@@ -174,6 +174,7 @@ function go(hash) { if (location.hash === hash) { render.force = true; render();
 function rerender() { render.force = true; render(); }
 
 // ---------- shell: status, notifications, theme ----------
+function rememberDismissed() { try { return !!sessionStorage.getItem("rememberNo:" + ov.server_ip); } catch (e) { return false; } }
 async function refreshOverview() {
   try { ov = await api("GET", "/api/overview"); } catch (e) { return; }
   $("#ver").textContent = "v" + ov.version + (ov.app_mode === "browser" ? " · browser mode" : "");
@@ -187,7 +188,21 @@ async function refreshOverview() {
     b.innerHTML = `<span>&#9888;</span><span class="grow">SSH disconnected (${esc(ov.server_ip)}). This does not necessarily mean the server is offline. ${esc(ov.ssh_error || (ov.ssh_paused ? "Manually disconnected." : "Rover will retry with a saved key when available."))}</span><button class="sm primary" id="reconnect">Reconnect</button>`;
     b.classList.remove("hidden");
     $("#reconnect").onclick = (e) => reconnect(e.target);
-  } else b.classList.add("hidden");
+    b.classList.remove("info"); delete b.dataset.kind;
+  } else if (ov.remember_server_available && !rememberDismissed()) {
+    // Connected only by password: offer to save Rover's key (rebuilt only when it first appears, so the button isn't replaced under the cursor).
+    if (b.dataset.kind !== "remember") {
+      b.innerHTML = `<span class="grow">Connected to ${esc(ov.server_ip)} with your password. Rover will ask for it again next time.</span><button class="sm primary" id="rememberSrv">Remember this server for next time</button><button class="sm ghost" id="rememberNo">Not now</button>`;
+      b.dataset.kind = "remember";
+      $("#rememberSrv").onclick = (e) => busy(e.target, async () => {
+        const r = await api("POST", "/api/ssh/remember");
+        toast(r.message || "Saved. Rover will reconnect by itself next time.", "success");
+        await refreshOverview();
+      });
+      $("#rememberNo").onclick = () => { try { sessionStorage.setItem("rememberNo:" + ov.server_ip, "1"); } catch (e) { /* storage unavailable: just hide for now */ } b.classList.add("hidden"); delete b.dataset.kind; };
+    }
+    b.classList.add("info"); b.classList.remove("hidden");
+  } else { b.classList.add("hidden"); b.classList.remove("info"); delete b.dataset.kind; }
   if (ov.unread) {
     try {
       const n = (await api("GET", "/api/notices")).notices || [];

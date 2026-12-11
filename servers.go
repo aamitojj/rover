@@ -32,6 +32,7 @@ type ServerProfile struct {
 	SSHUser         string `json:"ssh_user"`
 	SSHKeyPath      string `json:"ssh_key_path,omitempty"`
 	HostKey         string `json:"host_key,omitempty"`
+	KeyRemembered   bool   `json:"key_remembered,omitempty"` // Rover's key is confirmed on this server
 	CoolifyURL      string `json:"coolify_url,omitempty"`
 	CoolifyToken    string `json:"coolify_token,omitempty"` // protected
 	APIViaSSH       bool   `json:"api_via_ssh,omitempty"`
@@ -56,6 +57,7 @@ func newServerID() string { return "srv-" + randHex(4) }
 
 func (p *ServerProfile) captureFrom(c *Config) {
 	p.ServerIP, p.SSHPort, p.SSHUser, p.SSHKeyPath, p.HostKey = c.ServerIP, c.SSHPort, c.SSHUser, c.SSHKeyPath, c.HostKey
+	p.KeyRemembered = c.KeyRemembered
 	p.CoolifyURL, p.CoolifyToken, p.APIViaSSH, p.ServerUUID = c.CoolifyURL, c.CoolifyToken, c.APIViaSSH, c.ServerUUID
 	p.AdminEmail, p.AdminPassword, p.AutoSecurityUpd = c.AdminEmail, c.AdminPassword, c.AutoSecurityUpd
 	if c.Provider != "" {
@@ -65,6 +67,7 @@ func (p *ServerProfile) captureFrom(c *Config) {
 
 func (p *ServerProfile) applyTo(c *Config) {
 	c.ServerIP, c.SSHPort, c.SSHUser, c.SSHKeyPath, c.HostKey = p.ServerIP, p.SSHPort, p.SSHUser, p.SSHKeyPath, p.HostKey
+	c.KeyRemembered = p.KeyRemembered
 	if c.SSHPort == 0 {
 		c.SSHPort = 22
 	}
@@ -112,7 +115,8 @@ func syncActiveServer(c *Config) {
 	act := findServer(c, c.ActiveServer)
 	if act != nil && act.ServerIP != "" && act.ServerIP != c.ServerIP {
 		// A different server was entered: keep the old profile as it was and
-		// do not carry the old server's hosting-engine login over.
+		// do not carry the old server's hosting-engine login (or key flag) over.
+		c.KeyRemembered = false
 		if c.CoolifyURL == act.CoolifyURL || c.CoolifyURL == "" {
 			c.CoolifyURL = "http://" + c.ServerIP + ":8000"
 		}
@@ -220,6 +224,7 @@ func selectSavedSSHProfile(c *Config, ip string, port int, user, keyPath string)
 			}
 		}
 		c.HostKey = ""
+		c.KeyRemembered = false
 	}
 	c.ServerIP, c.SSHPort, c.SSHUser, c.SSHKeyPath = ip, port, user, keyPath
 }

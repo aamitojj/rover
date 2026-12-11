@@ -128,7 +128,7 @@ echo HP_KEY_OK`, shellQuote(user), shellQuote(pub))
 	if err != nil || !strings.Contains(out, "HP_KEY_OK") {
 		return fmt.Errorf("could not add Rover's key to the server: %v %s", err, strings.TrimSpace(out))
 	}
-	return nil
+	return setKeyRemembered(true)
 }
 
 // ---------- server preparation ----------

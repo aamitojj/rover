@@ -163,7 +163,7 @@ func addableServers(c *Config, s *Site) []addable {
 		case p.ID != c.ActiveServer && p.HostKey == "":
 			a.Ready, a.Why = false, "connect to it once first (Hosting accounts > Use this server)"
 		case p.ID != c.ActiveServer && p.SSHKeyPath == "" && c.ManagedKey == "":
-			a.Ready, a.Why = false, "needs Rover's password-free login: switch to it once and click Remember this server"
+			a.Ready, a.Why = false, "needs Rover's password-free login: connect to it once with its password and keep 'Remember this server' ticked"
 		case p.Engine != "lite" && p.CoolifyToken == "" && !(p.ID == c.ActiveServer && c.CoolifyToken != ""):
 			a.Ready, a.Why = false, "the hosting engine is not set up there yet"
 		}

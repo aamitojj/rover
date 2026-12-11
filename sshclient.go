@@ -255,6 +255,9 @@ func connectSSHLocked(password, passphrase string) (fingerprint string, firstTim
 	sshS.paused = false
 	sshS.mu.Unlock()
 	go keepAliveOn(sshS, client)
+	if password == "" && c.SSHKeyPath == "" && c.ManagedKey != "" {
+		_ = setKeyRemembered(true) // Rover's key alone opened the session, so it is on the server
+	}
 	if seenKey != nil {
 		fingerprint = ssh.FingerprintSHA256(seenKey)
 	}
@@ -300,6 +303,22 @@ func (l *lockedWriter) Write(b []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(b)
+}
+
+// setKeyRemembered records (for the active server) whether Rover's key is
+// confirmed there. It only writes the config when the value changes.
+func setKeyRemembered(v bool) error {
+	if snapshotConfig().KeyRemembered == v {
+		return nil
+	}
+	return withConfig(func(c *Config) error { c.KeyRemembered = v; return nil })
+}
+
+// rememberServerAvailable: SSH is up right now, but Rover cannot yet log in to
+// this server by itself (no confirmed key and no key file), so the UI can offer
+// "Remember this server for next time".
+func rememberServerAvailable(c *Config) bool {
+	return c.ServerIP != "" && c.SSHKeyPath == "" && !c.KeyRemembered && sshS.connected()
 }
 
 // installManagedKeyFn is replaced in tests.

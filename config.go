@@ -115,8 +115,13 @@ type Config struct {
 	Update            *UpdateSettings `json:"update,omitempty"`              // v0.6 GitHub Releases updater
 
 	// v0.3 automation. Secrets are protected with protectString (DPAPI on Windows).
-	ManagedKey       string `json:"managed_key,omitempty"`      // Rover's own SSH private key (protected)
-	ManagedKeyPub    string `json:"managed_key_pub,omitempty"`  // its public key (authorized_keys format)
+	ManagedKey    string `json:"managed_key,omitempty"`     // Rover's own SSH private key (protected)
+	ManagedKeyPub string `json:"managed_key_pub,omitempty"` // its public key (authorized_keys format)
+	// KeyRemembered: Rover's key is confirmed on the ACTIVE server (installed by
+	// Rover, or it already logged in with it), so it can reconnect without a
+	// password. ManagedKey is shared by all servers; this flag is per server
+	// (mirrored in ServerProfile).
+	KeyRemembered    bool   `json:"key_remembered,omitempty"`
 	AdminEmail       string `json:"admin_email,omitempty"`      // Coolify admin login created by Rover
 	AdminPassword    string `json:"admin_password,omitempty"`   // protected
 	CloudflareToken  string `json:"cloudflare_token,omitempty"` // protected, scoped "Edit zone DNS" token

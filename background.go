@@ -431,6 +431,7 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 			"ssh_error": sshError, "ssh_paused": sshPaused,
 			"version": Version, "app_mode": appMode, "app_mode_reason": appModeReason, "stage": stage,
 			"server_ip": c.ServerIP, "ssh_connected": sshS.connected(), "managed_key": c.ManagedKey != "", "uses_key_file": c.SSHKeyPath != "",
+			"key_remembered": c.KeyRemembered, "remember_server_available": rememberServerAvailable(&c),
 			"coolify_url": c.CoolifyURL, "token_set": c.CoolifyToken != "", "admin_email": c.AdminEmail, "admin_password_set": c.AdminPassword != "",
 			"cloudflare": c.CloudflareToken != "", "background_checks": backgroundOn(&c), "auto_security_updates": c.AutoSecurityUpd,
 			"provider": c.Provider, "site_count": len(c.Sites), "unread": unread, "token_storage": secretStorageNote,

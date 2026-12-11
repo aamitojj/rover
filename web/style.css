@@ -87,6 +87,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .alert .row{margin-top:6px}
 .banner{display:flex;align-items:center;gap:12px;background:var(--warn-soft);color:var(--warn);padding:10px 32px;font-size:14px;border-bottom:1px solid var(--line)}
 .banner .grow{flex:1}
+.banner.info{background:var(--info-soft);color:var(--info)}
 /* site list */
 .sitelist{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);overflow:hidden;box-shadow:var(--shadow)}
 .siterow{display:flex;align-items:center;gap:14px;padding:14px 18px;border-top:1px solid var(--line);cursor:pointer;text-decoration:none;color:inherit}

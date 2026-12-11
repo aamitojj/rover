@@ -24,6 +24,19 @@ type fakeSSHServer struct {
 	mu          sync.Mutex
 	cmds        []string
 	failInstall bool
+	allowedPub  []byte // marshaled public key allowed to log in (set by allowKey)
+}
+
+// allowKey lets the fake server accept the given authorized_keys line.
+func (f *fakeSSHServer) allowKey(t *testing.T, line string) {
+	t.Helper()
+	k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.allowedPub = k.Marshal()
+	f.mu.Unlock()
 }
 
 func (f *fakeSSHServer) installs() (n int, joined string) {
@@ -55,11 +68,20 @@ func startFakeSSH(t *testing.T, password string) *fakeSSHServer {
 		return nil, errors.New("denied")
 	}}
 	conf.AddHostKey(hostSigner)
+	var f *fakeSSHServer
+	conf.PublicKeyCallback = func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.allowedPub != nil && string(f.allowedPub) == string(key.Marshal()) {
+			return nil, nil
+		}
+		return nil, errors.New("denied")
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeSSHServer{port: ln.Addr().(*net.TCPAddr).Port}
+	f = &fakeSSHServer{port: ln.Addr().(*net.TCPAddr).Port}
 	t.Cleanup(func() { ln.Close() })
 	go func() {
 		for {
