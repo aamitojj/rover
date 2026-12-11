@@ -238,3 +238,76 @@ func TestSwitchServerActionWithoutKeyStillSwitches(t *testing.T) {
 		t.Fatalf("message/active server wrong: %q", m)
 	}
 }
+
+func turnOffBackgroundChecks(t *testing.T) {
+	t.Helper()
+	off := false
+	if err := withConfig(func(c *Config) error { c.BackgroundChecks = &off; return nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReconnectStillWorksWithBackgroundChecksOff(t *testing.T) {
+	isolate(t)
+	savedKeyServer(t)
+	turnOffBackgroundChecks(t)
+
+	out := overviewMap(t)
+	if out["background_checks"] != false {
+		t.Fatalf("setup: background checks should be off: %v", out["background_checks"])
+	}
+	if out["ssh_reconnecting"] != true || out["ssh_state"] != "reconnecting" {
+		t.Fatalf("overview must still reconnect with a saved key when background checks are off: %v", out["ssh_state"])
+	}
+	waitFor(t, "saved-key reconnect with background checks off", func() bool { return sshS.connected() })
+
+	// The background loop path (bgReconnect) must also reconnect in this state.
+	sshS.close()
+	sshS.setDiagnostic(nil)
+	c := snapshotConfig()
+	bg.lastConnect = time.Time{}
+	bg.connectFails = 0
+	bgReconnect(&c, time.Now())
+	if !sshS.connected() {
+		t.Fatal("bgReconnect must reconnect with the saved key even when background checks are off")
+	}
+	if !snapshotConfig().KeyRemembered {
+		t.Fatal("key-only reconnect must keep the server marked as remembered")
+	}
+}
+
+func TestManualDisconnectStillBlocksWithBackgroundChecksOff(t *testing.T) {
+	isolate(t)
+	f := savedKeyServer(t)
+	turnOffBackgroundChecks(t)
+	sshS.mu.Lock() // what POST /api/ssh/disconnect does
+	sshS.paused, sshS.lastError = true, "Manually disconnected"
+	sshS.mu.Unlock()
+
+	out := overviewMap(t)
+	if out["ssh_reconnecting"] != false || out["ssh_state"] != "disconnected" {
+		t.Fatalf("manual disconnect must stay disconnected: %v", out["ssh_state"])
+	}
+	c := snapshotConfig()
+	bg.lastConnect = time.Time{}
+	bgReconnect(&c, time.Now())
+	time.Sleep(200 * time.Millisecond)
+	f.mu.Lock()
+	n := f.accepts
+	f.mu.Unlock()
+	if sshS.connected() || n != 0 {
+		t.Fatalf("must not reconnect after a manual Disconnect (connected=%v dials=%d)", sshS.connected(), n)
+	}
+}
+
+func TestNoSavedKeyStaysDisconnectedWithBackgroundChecksOff(t *testing.T) {
+	isolate(t)
+	f := startFakeSSH(t, "pw")
+	connectViaAPI(t, f, `{"password":"pw","remember_key":false}`)
+	sshS.close()
+	sshS.setDiagnostic(nil)
+	turnOffBackgroundChecks(t)
+	if out := overviewMap(t); out["ssh_reconnecting"] != false {
+		t.Fatalf("no saved key: must not claim reconnecting: %v", out["ssh_state"])
+	}
+}

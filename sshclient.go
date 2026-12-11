@@ -315,7 +315,8 @@ var autoReconnectBusy atomic.Bool
 // autoReconnectPossible: Rover could log in again by itself (pinned host key,
 // saved key, background checks on, and the user did not click Disconnect).
 func autoReconnectPossible(c *Config) bool {
-	if c.ServerIP == "" || c.HostKey == "" || (c.ManagedKey == "" && c.SSHKeyPath == "") || !backgroundOn(c) {
+	// Deliberately independent of BackgroundChecks: that setting only controls polling.
+	if c.ServerIP == "" || c.HostKey == "" || (c.ManagedKey == "" && c.SSHKeyPath == "") {
 		return false
 	}
 	_, paused := sshS.diagnostic()

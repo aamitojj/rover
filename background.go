@@ -66,9 +66,9 @@ func startBackground(ctx context.Context) {
 		defer t.Stop()
 		for {
 			c := snapshotConfig()
-			if backgroundOn(&c) {
-				bgReconnect(&c, time.Now())
-			}
+			// Saved-key reconnect always runs: turning off Background checks only
+			// stops the health/status polling below, not keeping the server connected.
+			bgReconnect(&c, time.Now())
 			select {
 			case <-ctx.Done():
 				return
