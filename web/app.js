@@ -180,11 +180,22 @@ async function refreshOverview() {
   $("#ver").textContent = "v" + ov.version + (ov.app_mode === "browser" ? " · browser mode" : "");
   const dot = $("#connDot"), txt = $("#connText");
   const st = { no_server: ["", "No server yet"], no_engine: ["warn", "Server not set up"], disconnected: ["bad", "Disconnected"], ready: ["ok", "Connected"] }[ov.stage] || ["", ov.stage];
+  const reconnecting = ov.stage === "disconnected" && !!ov.ssh_reconnecting; // saved-key login in progress
+  if (reconnecting) st[0] = "warn", st[1] = "Reconnecting…";
   dot.className = "dot " + st[0]; txt.textContent = st[1];
   const u = $("#unread");
   u.textContent = ov.unread; u.classList.toggle("hidden", !ov.unread);
   const b = $("#banner");
-  if (ov.stage === "disconnected") {
+  if (reconnecting) {
+    // Calm state while Rover logs in again by itself; falls back to the red banner if that fails.
+    if (b.dataset.kind !== "reconnecting") {
+      b.innerHTML = `<span class="spin" aria-hidden="true"></span><span class="grow">Reconnecting to ${esc(ov.server_ip)} with Rover's saved key&hellip;</span><button class="sm ghost" id="reconnectPw">Use password instead</button>`;
+      b.dataset.kind = "reconnecting";
+      $("#reconnectPw").onclick = (e) => reconnect(e.target);
+    }
+    b.classList.add("info"); b.classList.remove("hidden");
+    clearTimeout(refreshOverview.rc); refreshOverview.rc = setTimeout(refreshOverview, 2000); // pick up the result quickly
+  } else if (ov.stage === "disconnected") {
     b.innerHTML = `<span>&#9888;</span><span class="grow">SSH disconnected (${esc(ov.server_ip)}). This does not necessarily mean the server is offline. ${esc(ov.ssh_error || (ov.ssh_paused ? "Manually disconnected." : "Rover will retry with a saved key when available."))}</span><button class="sm primary" id="reconnect">Reconnect</button>`;
     b.classList.remove("hidden");
     $("#reconnect").onclick = (e) => reconnect(e.target);

@@ -132,7 +132,11 @@ func bgReconnect(c *Config, now time.Time) {
 		return
 	}
 	bg.lastConnect = now
-	if err := reconnectSavedSSH(*c); err != nil {
+	ran, err := runSavedReconnect(*c)
+	if !ran {
+		return // another attempt (for example from /api/overview) is already running
+	}
+	if err != nil {
 		bg.connectFails++
 	} else {
 		bg.connectFails = 0
@@ -426,9 +430,12 @@ func registerAutomationRoutes(mux *http.ServeMux) {
 		case !sshS.connected():
 			stage = "disconnected"
 		}
+		kickSavedReconnect(c) // non-blocking: first screen after launch must not wait for SSH
 		sshError, sshPaused := sshS.diagnostic()
+		sshStateName := sshConnState(&c)
 		writeJSON(w, 200, map[string]any{
 			"ssh_error": sshError, "ssh_paused": sshPaused,
+			"ssh_state": sshStateName, "ssh_reconnecting": sshStateName == "reconnecting",
 			"version": Version, "app_mode": appMode, "app_mode_reason": appModeReason, "stage": stage,
 			"server_ip": c.ServerIP, "ssh_connected": sshS.connected(), "managed_key": c.ManagedKey != "", "uses_key_file": c.SSHKeyPath != "",
 			"key_remembered": c.KeyRemembered, "remember_server_available": rememberServerAvailable(&c),

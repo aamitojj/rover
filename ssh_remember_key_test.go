@@ -24,6 +24,7 @@ type fakeSSHServer struct {
 	mu          sync.Mutex
 	cmds        []string
 	failInstall bool
+	accepts     int    // TCP connections accepted
 	allowedPub  []byte // marshaled public key allowed to log in (set by allowKey)
 }
 
@@ -53,6 +54,12 @@ func (f *fakeSSHServer) installs() (n int, joined string) {
 
 func startFakeSSH(t *testing.T, password string) *fakeSSHServer {
 	t.Helper()
+	return startFakeSSHOn(t, "127.0.0.1", password)
+}
+
+// startFakeSSHOn listens on host (any 127.x.y.z loopback address) on a free port.
+func startFakeSSHOn(t *testing.T, host, password string) *fakeSSHServer {
+	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +84,7 @@ func startFakeSSH(t *testing.T, password string) *fakeSSHServer {
 		}
 		return nil, errors.New("denied")
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", host+":0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,6 +96,9 @@ func startFakeSSH(t *testing.T, password string) *fakeSSHServer {
 			if err != nil {
 				return
 			}
+			f.mu.Lock()
+			f.accepts++
+			f.mu.Unlock()
 			go func() {
 				sc, chans, reqs, err := ssh.NewServerConn(nc, conf)
 				if err != nil {

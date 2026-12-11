@@ -300,11 +300,12 @@ async function hostingTab(s, b) {
     $("#hSH").textContent = "Connect a server first."; $("#hMove").textContent = "Connect a server first."; return;
   }
   $("#hSrv").innerHTML = `<div class="psrv6"><div class="grow"><div class="big">${esc(cur.label)}</div><div class="small muted">${esc(cur.ip)}${cur.provider ? ` &middot; ${esc(cur.provider)}` : ""} &middot; ${cur.projects} project${cur.projects === 1 ? "" : "s"}</div></div>
-      <span class="badge ${cur.active ? (cur.connected ? "ok" : "warn") : ""}">${cur.active ? (cur.connected ? "Connected" : "Not connected") : "Not the active server"}</span></div>
+      <span class="badge ${cur.active ? (cur.connected ? "ok" : cur.reconnecting ? "info" : "warn") : ""}">${cur.active ? (cur.connected ? "Connected" : cur.reconnecting ? "Reconnecting…" : "Not connected") : "Not the active server"}</span></div>
     <div class="row" style="margin-top:10px">${cur.active ? "" : `<button id="hAct" class="primary sm">Switch to this server</button>`}<a class="btn sm ghost" href="#/hosting">All hosting accounts</a><button id="hRestart" class="sm">Restart the site</button></div><div id="hJob"></div>`;
   if ($("#hAct")) $("#hAct").onclick = (e) => busy(e.target, async () => { await api("POST", `/api/servers/${cur.id}/activate`); await refreshOverview(); drawServerChip(); rerender(); });
   $("#hRestart").onclick = (e) => busy(e.target, async () => { if (!await confirmBox("Restart the site?", "The small web server that shows this site is restarted. The site is offline for a few seconds.", "Restart")) return; await api("POST", `/api/sites/${s.slug}/restart`); toast("Restart queued", "success"); });
   const sh = async () => {
+    if (cur.reconnecting) { $("#hSH").innerHTML = `<span class="spin"></span> Rover is reconnecting with its saved key&hellip;`; later(rerender, 3000); return; }
     $("#hSH").innerHTML = `<span class="spin"></span> Checking&hellip;`;
     const t = await api("GET", "/api/coolify/test").catch(e => ({ error: e.message }));
     $("#hSH").innerHTML = `<ul class="hlist"><li>${cur.connected ? "&#10004;" : "&#9888;"} SSH connection: <b>${cur.connected ? "working" : "not connected"}</b>${cur.connected ? "" : ` <button class="sm" id="hRe">Reconnect</button>`}</li><li>${t.error ? "&#9888;" : "&#10004;"} Hosting engine (Coolify): <b>${t.error ? esc(t.error) : "version " + esc(t.version || "?")}</b></li></ul><div class="row"><button id="hShR" class="sm">Check again</button><a class="btn sm ghost" href="#/settings/server">Server settings</a></div>`;

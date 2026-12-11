@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -63,7 +64,7 @@ func sameSSHServer(a, b Config) bool {
 		a.SSHKeyPath == b.SSHKeyPath && a.HostKey == b.HostKey && a.ManagedKey == b.ManagedKey
 }
 
-var errNotConnected = errors.New("not connected to the server over SSH: open Setup and click Connect (your SSH password is only kept in memory for this session)")
+var errNotConnected = errors.New("not connected to the server over SSH. Rover reconnects by itself when it has saved the server's key; otherwise click Reconnect at the top of the window (or open Settings > Server) and sign in once. Your SSH password is only kept in memory for this session")
 
 func (s *sshState) get() (*ssh.Client, string, string, error) {
 	s.mu.Lock()
@@ -303,6 +304,64 @@ func (l *lockedWriter) Write(b []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(b)
+}
+
+// ---------- automatic saved-key reconnect state ----------
+
+// autoReconnectBusy is true while one saved-key reconnect attempt is running,
+// so the background loop and /api/overview never dial the server twice at once.
+var autoReconnectBusy atomic.Bool
+
+// autoReconnectPossible: Rover could log in again by itself (pinned host key,
+// saved key, background checks on, and the user did not click Disconnect).
+func autoReconnectPossible(c *Config) bool {
+	if c.ServerIP == "" || c.HostKey == "" || (c.ManagedKey == "" && c.SSHKeyPath == "") || !backgroundOn(c) {
+		return false
+	}
+	_, paused := sshS.diagnostic()
+	return !paused
+}
+
+// autoReconnectPending: not connected, an automatic reconnect is possible and it
+// has not failed yet. After a failure the UI falls back to "Disconnected"; the
+// background loop keeps retrying with its own back-off.
+func autoReconnectPending(c *Config) bool {
+	if sshS.connected() || !autoReconnectPossible(c) {
+		return false
+	}
+	lastErr, _ := sshS.diagnostic()
+	return lastErr == ""
+}
+
+// sshConnState is "connected", "reconnecting" or "disconnected".
+func sshConnState(c *Config) string {
+	switch {
+	case sshS.connected():
+		return "connected"
+	case autoReconnectPending(c):
+		return "reconnecting"
+	}
+	return "disconnected"
+}
+
+// runSavedReconnect makes one saved-key attempt unless another is running.
+func runSavedReconnect(c Config) (ran bool, err error) {
+	if !autoReconnectBusy.CompareAndSwap(false, true) {
+		return false, nil
+	}
+	defer autoReconnectBusy.Store(false)
+	return true, reconnectSavedSSH(c)
+}
+
+// kickSavedReconnect starts one background attempt (never blocks the caller;
+// the dial itself is bounded to 15 seconds) when a first automatic reconnect is
+// pending. Later retries after a failure are left to bgReconnect's back-off.
+func kickSavedReconnect(c Config) bool {
+	if autoReconnectBusy.Load() || !autoReconnectPending(&c) {
+		return false
+	}
+	go func() { _, _ = runSavedReconnect(c) }()
+	return true
 }
 
 // setKeyRemembered records (for the active server) whether Rover's key is

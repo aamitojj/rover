@@ -266,9 +266,11 @@ type serverView struct {
 	Engine    bool   `json:"engine"` // Coolify token saved
 	Projects  int    `json:"projects"`
 	Connected bool   `json:"connected"`
-	Kind      string `json:"kind,omitempty"`   // v0.7: "" | home | thispc
-	Lite      bool   `json:"lite,omitempty"`   // v0.7: plain nginx engine
-	Tunnel    bool   `json:"tunnel,omitempty"` // v0.7: connected through a Cloudflare tunnel
+	// Reconnecting: Rover is logging in again with its saved key (active server only).
+	Reconnecting bool   `json:"reconnecting,omitempty"`
+	Kind         string `json:"kind,omitempty"`   // v0.7: "" | home | thispc
+	Lite         bool   `json:"lite,omitempty"`   // v0.7: plain nginx engine
+	Tunnel       bool   `json:"tunnel,omitempty"` // v0.7: connected through a Cloudflare tunnel
 }
 
 func serverViews(c *Config) []serverView {
@@ -278,6 +280,7 @@ func serverViews(c *Config) []serverView {
 		if v.Active {
 			v.Engine = c.CoolifyToken != "" || p.Engine == "lite"
 			v.Connected = sshS.connected()
+			v.Reconnecting = !v.Connected && autoReconnectPending(c)
 		}
 		for _, s := range c.Sites {
 			if s.Server == p.ID {

@@ -66,7 +66,7 @@ route(/^\/dashboard$/, async () => {
     </div>
     <div class="grid2">
       <div class="card"><div class="card-head"><h2>${ic("server")} Hosting overview</h2><span class="grow"></span><a class="btn sm" href="#/hosting">Manage servers</a></div>
-        <div class="row"><span class="badge ${d.connected ? "ok" : "muted"}">${d.connected ? "SSH connected" : d.server_ip ? "SSH disconnected" : "No remote server"}</span><span class="small muted">${esc(d.server_ip || "")}</span></div>
+        <div class="row"><span class="badge ${d.connected ? "ok" : d.ssh_reconnecting ? "info" : "muted"}">${d.connected ? "SSH connected" : d.ssh_reconnecting ? "Reconnecting…" : d.server_ip ? "SSH disconnected" : "No remote server"}</span><span class="small muted">${esc(d.server_ip || "")}</span></div>
         <p>Hosting engine: <b>${esc(d.hosting_engine || "Not configured")}</b> &middot; ${d.server_count || 0} saved servers</p>
         <div class="row"><a class="btn sm" href="#/setup">Hosting setup</a><a class="btn sm" href="#/thispc">Host on this PC</a><a class="btn sm" href="#/monitor">Server monitoring</a></div>
       </div>

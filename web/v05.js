@@ -127,7 +127,7 @@ route(/^\/hosting(?:\?add=([a-z]*))?$/, async (add) => {
   $("#hSrv").innerHTML = servers.length ? `<div class="srvgrid">${servers.map(s => {
     const a = accts.find(x => x.id === s.account_id), p = pv.providers.find(x => x.id === (s.provider || "other")) || {};
     return `<div class="card flat srvcard ${s.active ? "active" : ""}" data-id="${esc(s.id)}"><div class="row nowrap">${provLogo(p)}<div class="grow"><b>${esc(s.label)}</b><div class="small muted">${esc(s.ip)} &middot; ${esc(s.user || "root")}${a ? " &middot; " + esc(a.nickname) : ""}</div></div>${s.active ? `<span class="badge ok">Active</span>` : ""}</div>
-      <div class="small" style="margin:8px 0">${s.projects} project(s) &middot; ${s.engine ? "hosting engine installed" : `<span class="warnc">not set up yet</span>`}${s.active ? (s.connected ? " &middot; connected" : " &middot; not connected") : ""}</div>
+      <div class="small" style="margin:8px 0">${s.projects} project(s) &middot; ${s.engine ? "hosting engine installed" : `<span class="warnc">not set up yet</span>`}${s.active ? (s.connected ? " &middot; connected" : s.reconnecting ? " &middot; reconnecting&hellip;" : " &middot; not connected") : ""}</div>
       <div class="row">${s.active ? (s.engine ? "" : `<a class="btn sm primary" href="#/setup">Set up now</a>`) : `<button class="sm primary" data-a="activate">Make active</button>`}<button class="sm ghost" data-a="rename">Rename</button>${s.active || s.projects ? "" : `<button class="sm ghost danger" data-a="remove">Remove</button>`}</div></div>`;
   }).join("")}</div>` : `<div class="empty">No server yet. Connect an account below and click <b>Use this server for Rover</b>, or add <b>Any other VPS</b>.</div>`;
   $("#hSrv").onclick = async (e) => {
