@@ -534,6 +534,9 @@ func apiSSHConnect(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Password   string `json:"password"`
 		Passphrase string `json:"passphrase"`
+		// RememberKey installs Rover's own SSH key after a password login so
+		// the password is not needed next time. Omitted means true.
+		RememberKey *bool `json:"remember_key"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, err)
@@ -553,7 +556,8 @@ func apiSSHConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info, _ := runRemoteOutput(ctx, `echo "OS: $(. /etc/os-release 2>/dev/null; echo $PRETTY_NAME)"; echo "CPU cores: $(nproc)"; echo "RAM: $(free -m | awk '/Mem:/{print $2}') MB"; echo "Free disk: $(df -BG / | awk 'NR==2{print $4}')"; if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx coolify; then echo "Coolify: installed and running"; else echo "Coolify: not running/not installed"; fi`)
-	writeJSON(w, 200, map[string]any{"ok": true, "fingerprint": fp, "first_time": first, "info": info})
+	keyInstalled, keyWarning := rememberManagedKey(ctx, req.Password != "", req.RememberKey)
+	writeJSON(w, 200, map[string]any{"ok": true, "fingerprint": fp, "first_time": first, "info": info, "key_installed": keyInstalled, "key_install_warning": keyWarning})
 }
 
 func apiSaveCoolify(w http.ResponseWriter, r *http.Request) {

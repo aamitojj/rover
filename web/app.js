@@ -200,6 +200,14 @@ async function refreshOverview() {
   }
 }
 
+// Shared by every password sign-in: the ticked-by-default "Remember this server"
+// box, and the notice when Rover's key could not be saved (the session still works).
+const rememberKeyHtml = (id) => `<label class="chk"><input type="checkbox" id="${id}" checked> Remember this server <span class="muted small">(installs Rover's SSH key so you won't need your password next time)</span></label>`;
+function rememberKeyWarn(r) {
+  if (r && r.key_install_warning) toast(r.key_install_warning, "warn");
+  else if (r && r.key_installed) toast("Rover's key is saved on the server. No password needed next time.", "success");
+}
+
 // reconnect: managed key first (no password needed), otherwise ask.
 async function reconnect(btn) {
   if (ov.managed_key || ov.uses_key_file) {
@@ -208,10 +216,11 @@ async function reconnect(btn) {
   const ok = await modal(`<h2>Connect to ${esc(ov.server_ip)}</h2><p class="muted small">Your password is used for this session only. It is never saved.</p>
     <div class="field"><label for="rpw">SSH password <span class="muted">(or sudo password)</span></label><input id="rpw" type="password" autocomplete="off" autofocus></div>
     <div class="field"><label for="rpp">Key passphrase <span class="muted">(only if your key has one)</span></label><input id="rpp" type="password" autocomplete="off"></div>
+    ${rememberKeyHtml("rRem")}
     <div id="rerr"></div><div class="row end"><button data-close="">Cancel</button><button id="rgo" class="primary">Connect</button></div>`, (m, close) => {
     const goBtn = $("#rgo", m);
     const doit = () => busy(goBtn, async () => {
-      try { await api("POST", "/api/ssh/connect", { password: $("#rpw", m).value, passphrase: $("#rpp", m).value }); close(true); }
+      try { const r = await api("POST", "/api/ssh/connect", { password: $("#rpw", m).value, passphrase: $("#rpp", m).value, remember_key: $("#rRem", m).checked }); close(true); rememberKeyWarn(r); }
       catch (e) { $("#rerr", m).innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
     });
     goBtn.onclick = doit; $("#rpw", m).onkeydown = e => { if (e.key === "Enter") doit(); };
@@ -299,17 +308,19 @@ async function haveServerForm(el, opts) {
       <div class="field"><label for="sPort">SSH port</label><input id="sPort" type="number" value="${esc(state.ssh_port || 22)}"></div>
       <div class="field"><label for="sKey">Private key file <span class="muted">(optional, OpenSSH format)</span></label><input id="sKey" placeholder="C:\\Users\\you\\.ssh\\id_ed25519" value="${esc(state.ssh_key_path || "")}"></div>
       <div class="field"><label for="sPp">Key passphrase</label><input id="sPp" type="password" autocomplete="off"></div></div></details>
-    <p class="hint">After setup Rover installs its own SSH key on the server, so you won't need the password again.</p>
+    ${rememberKeyHtml("sRem")}
+    <p class="hint">With this ticked, Rover installs its own SSH key on the server, so you won't need the password again. Your password is never saved.</p>
     <div id="sErr"></div><div class="row"><button id="sGo" class="primary lg">Connect</button>${state.ssh_connected ? `<button id="sOff">Disconnect</button>` : ""}${state.host_key_fp ? `<button id="sForget" class="ghost sm">Forget host key</button>` : ""}</div>
     ${state.host_key_fp ? `<p class="hint">Pinned server fingerprint: <code>${esc(state.host_key_fp)}</code></p>` : ""}<div id="sInfo"></div></div>`;
   const doConnect = () => busy($("#sGo"), async () => {
     $("#sErr").innerHTML = "";
     try {
       await api("POST", "/api/server", { ip: $("#sIp").value.trim(), port: +$("#sPort").value || 22, user: $("#sUser").value.trim() || "root", key_path: $("#sKey").value.trim() });
-      const r = await api("POST", "/api/ssh/connect", { password: $("#sPw").value, passphrase: $("#sPp").value });
-      $("#sPp").value = "";
+      const r = await api("POST", "/api/ssh/connect", { password: $("#sPw").value, passphrase: $("#sPp").value, remember_key: $("#sRem").checked });
+      $("#sPp").value = ""; $("#sPw").value = "";
       if (r.first_time) toast("First connection: the server fingerprint " + r.fingerprint + " is now pinned.", "info");
       toast("Connected to your server", "success");
+      rememberKeyWarn(r);
       await refreshOverview();
       if (opts.onDone) opts.onDone(r); else go("#/setup");
     } catch (e) {

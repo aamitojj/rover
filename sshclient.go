@@ -291,6 +291,40 @@ func keepAliveOn(st *sshState, c *ssh.Client) {
 	}
 }
 
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(b)
+}
+
+// installManagedKeyFn is replaced in tests.
+var installManagedKeyFn = installManagedKey
+
+// rememberManagedKey runs after a successful SSH login. When the user logged
+// in with a password (so Rover's key was not what opened the session) and
+// remember is not explicitly false, it installs Rover's own key on the server
+// with the existing installManagedKey helper (idempotent, key stored with
+// DPAPI like before). It never closes the live session: a failure only
+// returns a warning for the UI. Key-file logins are skipped because they
+// already reconnect without a password.
+func rememberManagedKey(ctx context.Context, usedPassword bool, remember *bool) (installed bool, warning string) {
+	if remember != nil && !*remember {
+		return false, ""
+	}
+	if !usedPassword || snapshotConfig().SSHKeyPath != "" {
+		return false, ""
+	}
+	if err := installManagedKeyFn(ctx); err != nil {
+		return false, "Connected, but Rover could not save its key on the server, so you may need the password again next time: " + err.Error()
+	}
+	return true, ""
+}
+
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
@@ -321,8 +355,11 @@ func (s *sshState) run(ctx context.Context, script string, out io.Writer) error 
 		return fmt.Errorf("open SSH session: %w", err)
 	}
 	defer sess.Close()
-	sess.Stdout = out
-	sess.Stderr = out
+	// stdout and stderr are copied by two goroutines: serialise their writes
+	// so a shared bytes.Buffer / job log is never written concurrently.
+	lw := &lockedWriter{w: out}
+	sess.Stdout = lw
+	sess.Stderr = lw
 	cmd := "bash -c " + shellQuote(script)
 	if user != "root" {
 		if password != "" {

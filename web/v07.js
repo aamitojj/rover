@@ -173,7 +173,7 @@ route(/^\/hosting\/home$/, async () => {
     const host = $("#hmHost").value.trim(); if (!host) { toast("Enter the machine's address", "error"); return; }
     if (!await confirmBox(`Connect to ${host}?`, `<p>Rover logs in to <b>${esc(host)}</b> over SSH as <b>${esc($("#hmUser").value || "root")}</b>. It becomes the active server.</p>`, "Connect")) return;
     await api("POST", "/api/home/add", { host, label: $("#hmLabel").value, user: $("#hmUser").value, port: +$("#hmPort").value || 22 });
-    const c = await api("POST", "/api/ssh/connect", { password: $("#hmPw").value, passphrase: "" });
+    const c = await api("POST", "/api/ssh/connect", { password: $("#hmPw").value, passphrase: "", remember_key: false }); // the key is installed by "Set up the server" below, if ticked
     $("#hmPw").value = "";
     $("#hmInfo").innerHTML = `&#10004; Connected. ${esc((c.info || "").split("\n").slice(0, 3).join(" · "))}`;
     $("#hmStep2").hidden = false; drawServerChip();

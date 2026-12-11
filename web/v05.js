@@ -231,6 +231,7 @@ async function addAccountWizard(pre) {
         <ol class="steps-plain"><li>Type the server's IP address (from your provider's panel or welcome email).</li><li>Type the root password <b>once</b>. Rover installs its own key and forgets the password.</li><li>Rover sets up the hosting engine automatically.</li></ol>
         <div class="grid2"><div class="field"><label for="oIp">IP address</label><input id="oIp" placeholder="203.0.113.10" autocomplete="off"></div><div class="field"><label for="oPw">Password <span class="muted">(used once, never saved)</span></label><input id="oPw" type="password" autocomplete="off"></div>
         <div class="field"><label for="oUser">User</label><input id="oUser" value="root"></div><div class="field"><label for="oPort">SSH port</label><input id="oPort" type="number" value="22"></div></div>
+        ${rememberKeyHtml("oRem")}
         <div id="wErr"></div><div class="row"><button id="wBack" class="ghost">&larr; All providers</button><span class="grow"></span><button data-close>Cancel</button><button id="wGo" class="primary">Connect</button></div>`;
       $("#wBack", wz).onclick = () => { p = null; pick(); };
       $("[data-close]", wz).onclick = () => close(null);
@@ -238,9 +239,9 @@ async function addAccountWizard(pre) {
         $("#wErr", wz).innerHTML = "";
         try {
           await api("POST", "/api/server", { ip: $("#oIp", wz).value.trim(), port: +$("#oPort", wz).value || 22, user: $("#oUser", wz).value.trim() || "root", key_path: "" });
-          await api("POST", "/api/ssh/connect", { password: $("#oPw", wz).value, passphrase: "" });
+          const cr = await api("POST", "/api/ssh/connect", { password: $("#oPw", wz).value, passphrase: "", remember_key: $("#oRem", wz).checked });
           $("#oPw", wz).value = "";
-          close(true); await refreshOverview(); drawServerChip(); toast("Connected", "success"); go(ov.stage === "ready" ? "#/hosting" : "#/setup");
+          close(true); await refreshOverview(); drawServerChip(); toast("Connected", "success"); rememberKeyWarn(cr); go(ov.stage === "ready" ? "#/hosting" : "#/setup");
         } catch (x) { $("#wErr", wz).innerHTML = `<div class="alert bad small">${esc(x.message)}</div>`; }
       });
     };
@@ -255,8 +256,8 @@ async function useServer(a, s, btn) {
     const r = await api("POST", `/api/hosting/accounts/${a.id}/servers/${encodeURIComponent(s.id)}/use`);
     await refreshOverview(); drawServerChip();
     if (!r.connected) {
-      const ok = await modal(`<h2>Sign in to ${esc(s.ip)} once</h2><p class="small muted">Rover's key isn't on this server yet. Type the <b>${esc(r.user)}</b> password from your provider (welcome email or panel) <b>once</b>; Rover installs its own key and forgets the password.</p><div class="field"><label for="uPw">Password</label><input id="uPw" type="password" autocomplete="off" autofocus></div><div id="uErr"></div><div class="row end"><button data-close>Later</button><button id="uGo" class="primary">Connect</button></div>`, (m, close) => {
-        $("#uGo", m).onclick = (e) => busy(e.target, async () => { try { await api("POST", "/api/ssh/connect", { password: $("#uPw", m).value, passphrase: "" }); $("#uPw", m).value = ""; close(true); } catch (x) { $("#uErr", m).innerHTML = `<div class="alert bad small">${esc(x.message)}</div>`; } });
+      const ok = await modal(`<h2>Sign in to ${esc(s.ip)} once</h2><p class="small muted">Rover's key isn't on this server yet. Type the <b>${esc(r.user)}</b> password from your provider (welcome email or panel) <b>once</b>; Rover installs its own key and forgets the password.</p><div class="field"><label for="uPw">Password</label><input id="uPw" type="password" autocomplete="off" autofocus></div>${rememberKeyHtml("uRem")}<div id="uErr"></div><div class="row end"><button data-close>Later</button><button id="uGo" class="primary">Connect</button></div>`, (m, close) => {
+        $("#uGo", m).onclick = (e) => busy(e.target, async () => { try { const kr = await api("POST", "/api/ssh/connect", { password: $("#uPw", m).value, passphrase: "", remember_key: $("#uRem", m).checked }); $("#uPw", m).value = ""; close(true); rememberKeyWarn(kr); } catch (x) { $("#uErr", m).innerHTML = `<div class="alert bad small">${esc(x.message)}</div>`; } });
       });
       if (!ok) { rerender(); return; }
       await refreshOverview();
