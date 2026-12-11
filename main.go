@@ -331,10 +331,11 @@ func routes() http.Handler {
 		sshS.mu.Unlock()
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
+	mux.HandleFunc("POST /api/ssh/remember", apiSSHRemember)
 	mux.HandleFunc("POST /api/ssh/forget-hostkey", func(w http.ResponseWriter, r *http.Request) {
 		sshConnectMu.Lock()
 		defer sshConnectMu.Unlock()
-		if err := withConfig(func(c *Config) error { c.HostKey = ""; return nil }); err != nil {
+		if err := withConfig(func(c *Config) error { c.HostKey, c.KeyRemembered = "", false; return nil }); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -534,6 +535,9 @@ func apiSSHConnect(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Password   string `json:"password"`
 		Passphrase string `json:"passphrase"`
+		// RememberKey installs Rover's own SSH key after a password login so
+		// the password is not needed next time. Omitted means true.
+		RememberKey *bool `json:"remember_key"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, err)
@@ -553,7 +557,29 @@ func apiSSHConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info, _ := runRemoteOutput(ctx, `echo "OS: $(. /etc/os-release 2>/dev/null; echo $PRETTY_NAME)"; echo "CPU cores: $(nproc)"; echo "RAM: $(free -m | awk '/Mem:/{print $2}') MB"; echo "Free disk: $(df -BG / | awk 'NR==2{print $4}')"; if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx coolify; then echo "Coolify: installed and running"; else echo "Coolify: not running/not installed"; fi`)
-	writeJSON(w, 200, map[string]any{"ok": true, "fingerprint": fp, "first_time": first, "info": info})
+	keyInstalled, keyWarning := rememberManagedKey(ctx, req.Password != "", req.RememberKey)
+	writeJSON(w, 200, map[string]any{"ok": true, "fingerprint": fp, "first_time": first, "info": info, "key_installed": keyInstalled, "key_install_warning": keyWarning})
+}
+
+// apiSSHRemember installs Rover's own SSH key on the server that is connected
+// right now (one click, no password needed because the session is already up).
+func apiSSHRemember(w http.ResponseWriter, r *http.Request) {
+	if !sshS.connected() {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "key_installed": false, "error": "Rover is not connected to a server right now. Connect first (with the password), then click Remember this server."})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := installManagedKeyFn(ctx); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "key_installed": false, "error": "Rover could not save its key on the server, so it will still need the password next time: " + err.Error()})
+		return
+	}
+	if err := setKeyRemembered(true); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "key_installed": true, "error": "The key is on the server, but Rover could not save that fact: " + err.Error()})
+		return
+	}
+	c := snapshotConfig()
+	writeJSON(w, 200, map[string]any{"ok": true, "key_installed": true, "message": "Saved. Rover will reconnect to " + c.ServerIP + " by itself next time."})
 }
 
 func apiSaveCoolify(w http.ResponseWriter, r *http.Request) {

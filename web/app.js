@@ -174,20 +174,46 @@ function go(hash) { if (location.hash === hash) { render.force = true; render();
 function rerender() { render.force = true; render(); }
 
 // ---------- shell: status, notifications, theme ----------
+function rememberDismissed() { try { return !!sessionStorage.getItem("rememberNo:" + ov.server_ip); } catch (e) { return false; } }
 async function refreshOverview() {
   try { ov = await api("GET", "/api/overview"); } catch (e) { return; }
   $("#ver").textContent = "v" + ov.version + (ov.app_mode === "browser" ? " · browser mode" : "");
   const dot = $("#connDot"), txt = $("#connText");
   const st = { no_server: ["", "No server yet"], no_engine: ["warn", "Server not set up"], disconnected: ["bad", "Disconnected"], ready: ["ok", "Connected"] }[ov.stage] || ["", ov.stage];
+  const reconnecting = ov.stage === "disconnected" && !!ov.ssh_reconnecting; // saved-key login in progress
+  if (reconnecting) st[0] = "warn", st[1] = "Reconnecting…";
   dot.className = "dot " + st[0]; txt.textContent = st[1];
   const u = $("#unread");
   u.textContent = ov.unread; u.classList.toggle("hidden", !ov.unread);
   const b = $("#banner");
-  if (ov.stage === "disconnected") {
+  if (reconnecting) {
+    // Calm state while Rover logs in again by itself; falls back to the red banner if that fails.
+    if (b.dataset.kind !== "reconnecting") {
+      b.innerHTML = `<span class="spin" aria-hidden="true"></span><span class="grow">Reconnecting to ${esc(ov.server_ip)} with Rover's saved key&hellip;</span><button class="sm ghost" id="reconnectPw">Use password instead</button>`;
+      b.dataset.kind = "reconnecting";
+      $("#reconnectPw").onclick = (e) => reconnect(e.target);
+    }
+    b.classList.add("info"); b.classList.remove("hidden");
+    clearTimeout(refreshOverview.rc); refreshOverview.rc = setTimeout(refreshOverview, 2000); // pick up the result quickly
+  } else if (ov.stage === "disconnected") {
     b.innerHTML = `<span>&#9888;</span><span class="grow">SSH disconnected (${esc(ov.server_ip)}). This does not necessarily mean the server is offline. ${esc(ov.ssh_error || (ov.ssh_paused ? "Manually disconnected." : "Rover will retry with a saved key when available."))}</span><button class="sm primary" id="reconnect">Reconnect</button>`;
     b.classList.remove("hidden");
     $("#reconnect").onclick = (e) => reconnect(e.target);
-  } else b.classList.add("hidden");
+    b.classList.remove("info"); delete b.dataset.kind;
+  } else if (ov.remember_server_available && !rememberDismissed()) {
+    // Connected only by password: offer to save Rover's key (rebuilt only when it first appears, so the button isn't replaced under the cursor).
+    if (b.dataset.kind !== "remember") {
+      b.innerHTML = `<span class="grow">Connected to ${esc(ov.server_ip)} with your password. Rover will ask for it again next time.</span><button class="sm primary" id="rememberSrv">Remember this server for next time</button><button class="sm ghost" id="rememberNo">Not now</button>`;
+      b.dataset.kind = "remember";
+      $("#rememberSrv").onclick = (e) => busy(e.target, async () => {
+        const r = await api("POST", "/api/ssh/remember");
+        toast(r.message || "Saved. Rover will reconnect by itself next time.", "success");
+        await refreshOverview();
+      });
+      $("#rememberNo").onclick = () => { try { sessionStorage.setItem("rememberNo:" + ov.server_ip, "1"); } catch (e) { /* storage unavailable: just hide for now */ } b.classList.add("hidden"); delete b.dataset.kind; };
+    }
+    b.classList.add("info"); b.classList.remove("hidden");
+  } else { b.classList.add("hidden"); b.classList.remove("info"); delete b.dataset.kind; }
   if (ov.unread) {
     try {
       const n = (await api("GET", "/api/notices")).notices || [];
@@ -200,6 +226,14 @@ async function refreshOverview() {
   }
 }
 
+// Shared by every password sign-in: the ticked-by-default "Remember this server"
+// box, and the notice when Rover's key could not be saved (the session still works).
+const rememberKeyHtml = (id) => `<label class="chk"><input type="checkbox" id="${id}" checked> Remember this server <span class="muted small">(installs Rover's SSH key so you won't need your password next time)</span></label>`;
+function rememberKeyWarn(r) {
+  if (r && r.key_install_warning) toast(r.key_install_warning, "warn");
+  else if (r && r.key_installed) toast("Rover's key is saved on the server. No password needed next time.", "success");
+}
+
 // reconnect: managed key first (no password needed), otherwise ask.
 async function reconnect(btn) {
   if (ov.managed_key || ov.uses_key_file) {
@@ -208,10 +242,11 @@ async function reconnect(btn) {
   const ok = await modal(`<h2>Connect to ${esc(ov.server_ip)}</h2><p class="muted small">Your password is used for this session only. It is never saved.</p>
     <div class="field"><label for="rpw">SSH password <span class="muted">(or sudo password)</span></label><input id="rpw" type="password" autocomplete="off" autofocus></div>
     <div class="field"><label for="rpp">Key passphrase <span class="muted">(only if your key has one)</span></label><input id="rpp" type="password" autocomplete="off"></div>
+    ${rememberKeyHtml("rRem")}
     <div id="rerr"></div><div class="row end"><button data-close="">Cancel</button><button id="rgo" class="primary">Connect</button></div>`, (m, close) => {
     const goBtn = $("#rgo", m);
     const doit = () => busy(goBtn, async () => {
-      try { await api("POST", "/api/ssh/connect", { password: $("#rpw", m).value, passphrase: $("#rpp", m).value }); close(true); }
+      try { const r = await api("POST", "/api/ssh/connect", { password: $("#rpw", m).value, passphrase: $("#rpp", m).value, remember_key: $("#rRem", m).checked }); close(true); rememberKeyWarn(r); }
       catch (e) { $("#rerr", m).innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
     });
     goBtn.onclick = doit; $("#rpw", m).onkeydown = e => { if (e.key === "Enter") doit(); };
@@ -299,17 +334,19 @@ async function haveServerForm(el, opts) {
       <div class="field"><label for="sPort">SSH port</label><input id="sPort" type="number" value="${esc(state.ssh_port || 22)}"></div>
       <div class="field"><label for="sKey">Private key file <span class="muted">(optional, OpenSSH format)</span></label><input id="sKey" placeholder="C:\\Users\\you\\.ssh\\id_ed25519" value="${esc(state.ssh_key_path || "")}"></div>
       <div class="field"><label for="sPp">Key passphrase</label><input id="sPp" type="password" autocomplete="off"></div></div></details>
-    <p class="hint">After setup Rover installs its own SSH key on the server, so you won't need the password again.</p>
+    ${rememberKeyHtml("sRem")}
+    <p class="hint">With this ticked, Rover installs its own SSH key on the server, so you won't need the password again. Your password is never saved.</p>
     <div id="sErr"></div><div class="row"><button id="sGo" class="primary lg">Connect</button>${state.ssh_connected ? `<button id="sOff">Disconnect</button>` : ""}${state.host_key_fp ? `<button id="sForget" class="ghost sm">Forget host key</button>` : ""}</div>
     ${state.host_key_fp ? `<p class="hint">Pinned server fingerprint: <code>${esc(state.host_key_fp)}</code></p>` : ""}<div id="sInfo"></div></div>`;
   const doConnect = () => busy($("#sGo"), async () => {
     $("#sErr").innerHTML = "";
     try {
       await api("POST", "/api/server", { ip: $("#sIp").value.trim(), port: +$("#sPort").value || 22, user: $("#sUser").value.trim() || "root", key_path: $("#sKey").value.trim() });
-      const r = await api("POST", "/api/ssh/connect", { password: $("#sPw").value, passphrase: $("#sPp").value });
-      $("#sPp").value = "";
+      const r = await api("POST", "/api/ssh/connect", { password: $("#sPw").value, passphrase: $("#sPp").value, remember_key: $("#sRem").checked });
+      $("#sPp").value = ""; $("#sPw").value = "";
       if (r.first_time) toast("First connection: the server fingerprint " + r.fingerprint + " is now pinned.", "info");
       toast("Connected to your server", "success");
+      rememberKeyWarn(r);
       await refreshOverview();
       if (opts.onDone) opts.onDone(r); else go("#/setup");
     } catch (e) {

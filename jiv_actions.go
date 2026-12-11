@@ -422,8 +422,14 @@ func runAction(id string, confirmed bool) (int, map[string]any) {
 		if err := activateServer(sid); err != nil {
 			return 400, map[string]any{"error": err.Error()}
 		}
+		// activateServer closed the old SSH session: log in to the new server with Rover's key, like the Servers page does.
+		connectErr := tryConnectManaged()
 		c := snapshotConfig()
-		return 200, map[string]any{"ok": true, "message": "Now using " + serverLabel(&c, sid) + ".", "reload": true}
+		msg := "Now using " + serverLabel(&c, sid) + "."
+		if connectErr != nil {
+			msg += " Rover could not log in with its saved key yet, so click Reconnect and enter the password once."
+		}
+		return 200, map[string]any{"ok": true, "message": msg, "connected": connectErr == nil, "reload": true}
 	}
 	return 400, map[string]any{"error": "Jiv can't run " + card.Name + " here"}
 }

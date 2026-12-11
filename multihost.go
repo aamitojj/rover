@@ -140,7 +140,7 @@ var connectProfile = func(c *Config, p *ServerProfile) (*sshState, error) {
 		err = errors.New("no saved key")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s needs a password-free login (Rover's key). Switch to it once and click Remember this server: %v", p.Label, err)
+		return nil, fmt.Errorf("%s needs a password-free login (Rover's key). Connect to it once with its password and keep 'Remember this server' ticked: %v", p.Label, err)
 	}
 	want, _, _, _, perr := ssh.ParseAuthorizedKey([]byte(p.HostKey))
 	if perr != nil {

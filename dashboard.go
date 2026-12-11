@@ -243,11 +243,20 @@ func registerDashboardRoutes(mux *http.ServeMux) {
 			rec = rec[:8]
 		}
 		items := attentionItems(&c, status, apiErr, health, sshS.connected(), time.Now())
+		reconnecting := autoReconnectPending(&c)
+		if reconnecting { // calm notice instead of the "Not connected" warning while Rover logs in again
+			for i := range items {
+				if items[i].Fix != nil && items[i].Fix.Kind == "reconnect" {
+					items[i].Level, items[i].Title, items[i].Fix = "info", "Reconnecting to your server…", nil
+					items[i].Text = "Rover is logging in again with its saved key. This takes a few seconds."
+				}
+			}
+		}
 		writeJSON(w, 200, map[string]any{
 			"counts": counts, "attention": items, "recent": rec, "pinned": pinned,
 			"checklist": setupChecklist(&c), "setup_hidden": c.SetupHidden, "api_error": apiErr,
 			"hosting_engine": dashboardEngine(&c), "server_count": len(c.Servers), "integration_count": len(c.Integrations),
-			"connected": sshS.connected(), "server_ip": c.ServerIP, "health": health, "backup": backupSettings(&c),
+			"connected": sshS.connected(), "ssh_reconnecting": reconnecting, "server_ip": c.ServerIP, "health": health, "backup": backupSettings(&c),
 		})
 	})
 	mux.HandleFunc("POST /api/setup/hide", func(w http.ResponseWriter, r *http.Request) {

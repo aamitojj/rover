@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -63,7 +64,7 @@ func sameSSHServer(a, b Config) bool {
 		a.SSHKeyPath == b.SSHKeyPath && a.HostKey == b.HostKey && a.ManagedKey == b.ManagedKey
 }
 
-var errNotConnected = errors.New("not connected to the server over SSH: open Setup and click Connect (your SSH password is only kept in memory for this session)")
+var errNotConnected = errors.New("not connected to the server over SSH. Rover reconnects by itself when it has saved the server's key; otherwise click Reconnect at the top of the window (or open Settings > Server) and sign in once. Your SSH password is only kept in memory for this session")
 
 func (s *sshState) get() (*ssh.Client, string, string, error) {
 	s.mu.Lock()
@@ -255,6 +256,9 @@ func connectSSHLocked(password, passphrase string) (fingerprint string, firstTim
 	sshS.paused = false
 	sshS.mu.Unlock()
 	go keepAliveOn(sshS, client)
+	if password == "" && c.SSHKeyPath == "" && c.ManagedKey != "" {
+		_ = setKeyRemembered(true) // Rover's key alone opened the session, so it is on the server
+	}
 	if seenKey != nil {
 		fingerprint = ssh.FingerprintSHA256(seenKey)
 	}
@@ -291,6 +295,115 @@ func keepAliveOn(st *sshState, c *ssh.Client) {
 	}
 }
 
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(b)
+}
+
+// ---------- automatic saved-key reconnect state ----------
+
+// autoReconnectBusy is true while one saved-key reconnect attempt is running,
+// so the background loop and /api/overview never dial the server twice at once.
+var autoReconnectBusy atomic.Bool
+
+// autoReconnectPossible: Rover could log in again by itself (pinned host key,
+// saved key, background checks on, and the user did not click Disconnect).
+func autoReconnectPossible(c *Config) bool {
+	// Deliberately independent of BackgroundChecks: that setting only controls polling.
+	if c.ServerIP == "" || c.HostKey == "" || (c.ManagedKey == "" && c.SSHKeyPath == "") {
+		return false
+	}
+	_, paused := sshS.diagnostic()
+	return !paused
+}
+
+// autoReconnectPending: not connected, an automatic reconnect is possible and it
+// has not failed yet. After a failure the UI falls back to "Disconnected"; the
+// background loop keeps retrying with its own back-off.
+func autoReconnectPending(c *Config) bool {
+	if sshS.connected() || !autoReconnectPossible(c) {
+		return false
+	}
+	lastErr, _ := sshS.diagnostic()
+	return lastErr == ""
+}
+
+// sshConnState is "connected", "reconnecting" or "disconnected".
+func sshConnState(c *Config) string {
+	switch {
+	case sshS.connected():
+		return "connected"
+	case autoReconnectPending(c):
+		return "reconnecting"
+	}
+	return "disconnected"
+}
+
+// runSavedReconnect makes one saved-key attempt unless another is running.
+func runSavedReconnect(c Config) (ran bool, err error) {
+	if !autoReconnectBusy.CompareAndSwap(false, true) {
+		return false, nil
+	}
+	defer autoReconnectBusy.Store(false)
+	return true, reconnectSavedSSH(c)
+}
+
+// kickSavedReconnect starts one background attempt (never blocks the caller;
+// the dial itself is bounded to 15 seconds) when a first automatic reconnect is
+// pending. Later retries after a failure are left to bgReconnect's back-off.
+func kickSavedReconnect(c Config) bool {
+	if autoReconnectBusy.Load() || !autoReconnectPending(&c) {
+		return false
+	}
+	go func() { _, _ = runSavedReconnect(c) }()
+	return true
+}
+
+// setKeyRemembered records (for the active server) whether Rover's key is
+// confirmed there. It only writes the config when the value changes.
+func setKeyRemembered(v bool) error {
+	if snapshotConfig().KeyRemembered == v {
+		return nil
+	}
+	return withConfig(func(c *Config) error { c.KeyRemembered = v; return nil })
+}
+
+// rememberServerAvailable: SSH is up right now, but Rover cannot yet log in to
+// this server by itself (no confirmed key and no key file), so the UI can offer
+// "Remember this server for next time".
+func rememberServerAvailable(c *Config) bool {
+	return c.ServerIP != "" && c.SSHKeyPath == "" && !c.KeyRemembered && sshS.connected()
+}
+
+// installManagedKeyFn is replaced in tests.
+var installManagedKeyFn = installManagedKey
+
+// rememberManagedKey runs after a successful SSH login. When the user logged
+// in with a password (so Rover's key was not what opened the session) and
+// remember is not explicitly false, it installs Rover's own key on the server
+// with the existing installManagedKey helper (idempotent, key stored with
+// DPAPI like before). It never closes the live session: a failure only
+// returns a warning for the UI. Key-file logins are skipped because they
+// already reconnect without a password.
+func rememberManagedKey(ctx context.Context, usedPassword bool, remember *bool) (installed bool, warning string) {
+	if remember != nil && !*remember {
+		return false, ""
+	}
+	if !usedPassword || snapshotConfig().SSHKeyPath != "" {
+		return false, ""
+	}
+	if err := installManagedKeyFn(ctx); err != nil {
+		return false, "Connected, but Rover could not save its key on the server, so you may need the password again next time: " + err.Error()
+	}
+	return true, ""
+}
+
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
@@ -321,8 +434,11 @@ func (s *sshState) run(ctx context.Context, script string, out io.Writer) error 
 		return fmt.Errorf("open SSH session: %w", err)
 	}
 	defer sess.Close()
-	sess.Stdout = out
-	sess.Stderr = out
+	// stdout and stderr are copied by two goroutines: serialise their writes
+	// so a shared bytes.Buffer / job log is never written concurrently.
+	lw := &lockedWriter{w: out}
+	sess.Stdout = lw
+	sess.Stderr = lw
 	cmd := "bash -c " + shellQuote(script)
 	if user != "root" {
 		if password != "" {
