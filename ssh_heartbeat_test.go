@@ -130,9 +130,15 @@ func startHeartbeatServer(t *testing.T) *heartbeatServer {
 // fastHeartbeat shortens the heartbeat timings for the test and restores them.
 func fastHeartbeat(t *testing.T) {
 	t.Helper()
+	sshHeartbeatMu.Lock()
 	oi, ot, om := sshHeartbeatInterval, sshHeartbeatTimeout, sshHeartbeatMaxMisses
 	sshHeartbeatInterval, sshHeartbeatTimeout, sshHeartbeatMaxMisses = 150*time.Millisecond, 100*time.Millisecond, 3
-	t.Cleanup(func() { sshHeartbeatInterval, sshHeartbeatTimeout, sshHeartbeatMaxMisses = oi, ot, om })
+	sshHeartbeatMu.Unlock()
+	t.Cleanup(func() {
+		sshHeartbeatMu.Lock()
+		sshHeartbeatInterval, sshHeartbeatTimeout, sshHeartbeatMaxMisses = oi, ot, om
+		sshHeartbeatMu.Unlock()
+	})
 }
 
 func connectHeartbeat(t *testing.T, h *heartbeatServer) *ssh.Client {
@@ -186,7 +192,8 @@ func TestHeartbeatToleratesTwoMissesThenRecovers(t *testing.T) {
 	waitUntil(t, 3*time.Second, "first heartbeat", func() bool { return h.pings.Load() > start })
 	// Miss 1 at ~timeout after the ping, miss 2 at the next tick, miss 3 one tick later.
 	// Wait past miss 2 but well before miss 3.
-	time.Sleep(sshHeartbeatTimeout + sshHeartbeatInterval/2)
+	iv, to, _ := heartbeatSettings()
+	time.Sleep(to + iv/2)
 	if !sshS.connected() {
 		e, _ := sshS.diagnostic()
 		t.Fatalf("two missed heartbeats must not drop the session: %s", e)
@@ -228,7 +235,9 @@ func TestHeartbeatHardCloseDropsPromptly(t *testing.T) {
 	fastHeartbeat(t)
 	// Long per-ping timeout and interval would make a timeout-based drop slow;
 	// a closed socket must still be noticed on the next heartbeat.
+	sshHeartbeatMu.Lock()
 	sshHeartbeatInterval, sshHeartbeatTimeout = 60*time.Millisecond, 5*time.Second
+	sshHeartbeatMu.Unlock()
 	h := startHeartbeatServer(t)
 	connectHeartbeat(t, h)
 

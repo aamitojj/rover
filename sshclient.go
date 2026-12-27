@@ -300,13 +300,21 @@ func connectSSHLocked(password, passphrase string) (fingerprint string, firstTim
 // Heartbeat settings (OpenSSH ServerAliveInterval / ServerAliveCountMax style).
 // Tests shorten the durations and restore them afterwards.
 var (
+	sshHeartbeatMu        sync.RWMutex
 	sshHeartbeatInterval  = 15 * time.Second
 	sshHeartbeatTimeout   = 12 * time.Second
 	sshHeartbeatMaxMisses = 3
 )
 
+func heartbeatSettings() (time.Duration, time.Duration, int) {
+	sshHeartbeatMu.RLock()
+	defer sshHeartbeatMu.RUnlock()
+	return sshHeartbeatInterval, sshHeartbeatTimeout, sshHeartbeatMaxMisses
+}
+
 func keepAliveOn(st *sshState, c *ssh.Client) {
-	keepAliveLoop(st, c, sshHeartbeatInterval, sshHeartbeatTimeout, sshHeartbeatMaxMisses)
+	interval, timeout, maxMisses := heartbeatSettings()
+	keepAliveLoop(st, c, interval, timeout, maxMisses)
 }
 
 // keepAliveLoop sends "keepalive@openssh.com" every interval. A heartbeat that
@@ -562,9 +570,13 @@ func (s *sshState) run(ctx context.Context, script string, out io.Writer) error 
 		}
 		return nil
 	case <-ctx.Done():
+		// The command timed out or its caller went away. Stop only this
+		// command's channel and keep the SSH connection: other commands and
+		// the heartbeat keep using it. If the socket is really dead, the
+		// heartbeat or the next NewSession detects and recovers it.
 		// Do not retry a command that may already have changed the server.
-		go func() { _ = sess.Signal(ssh.SIGTERM) }()
-		s.invalidate(client, fmt.Errorf("SSH command timed out or was cancelled: %w", ctx.Err()))
+		go func() { _ = sess.Signal(ssh.SIGTERM) }() // best effort, never blocks the caller
+		_ = sess.Close()                             // ends the channel; sess.Wait (buffered result) then returns
 		return ctx.Err()
 	}
 }
