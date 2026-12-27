@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rover Support and FAQ</title>
+<meta name="description" content="Help with installing, updating, settings, SSH connections and reporting problems.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site">
+  <div class="wrap nav">
+    <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34">Rover</a>
+    <nav class="links" aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="download.html">Download</a>
+      <a href="support.html" aria-current="page">Support & FAQ</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a class="btn" href="https://github.com/aamitojj/rover/releases/latest">Download</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap doc">
+<h1 id="support">Support</h1>
+<h2 id="getting-help">Getting help</h2>
+<ul><li>Read the <a href="support.html#faq">FAQ</a> for install, update, settings and connection questions.</li><li>Read the <a href="https://github.com/aamitojj/rover#readme">README</a> for setup and features.</li><li>Ask a question or report a problem in <a href="https://github.com/aamitojj/rover/issues">GitHub Issues</a>.</li><li>Email: [contact email]</li></ul>
+<h2 id="reporting-a-bug">Reporting a bug</h2>
+<p>Please include:</p>
+<ol><li>Your Rover version (Settings) and Windows version.</li><li>What you did, what you expected, and what happened.</li><li>Logs: <code>%LOCALAPPDATA%\Rover\rover.log</code>, <code>%TEMP%\Rover-update.log</code> for update problems, and the job log shown in Rover.</li></ol>
+<p><strong>Before sending, remove passwords, API tokens, private keys and other secrets.</strong></p>
+<h2 id="security-problems">Security problems</h2>
+<p>Do not report security problems in public issues. Follow <a href="https://github.com/aamitojj/rover/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+<h2 id="policies">Policies</h2>
+<ul><li><a href="privacy.html">Privacy policy</a></li><li><a href="terms.html">Terms of use</a></li></ul>
+<hr>
+<div id="faq"></div>
+<h2 id="rover-faq">Rover FAQ</h2>
+<p>Answers to common questions about installing, updating and using Rover. If your question is not here, see <a href="support.html">the support section above</a>.</p>
+<h3 id="installing">Installing</h3>
+<h4 id="windows-says-windows-protected-your-pc-smartscreen">Windows says "Windows protected your PC" (SmartScreen)</h4>
+<p>Rover is not code-signed yet, so Windows SmartScreen may warn you. If you downloaded Rover from the official <a href="https://github.com/aamitojj/rover/releases">GitHub Releases</a>, click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+<h4 id="installer-or-portable">Installer or portable?</h4>
+<ul><li><strong>Installer</strong> (<code>Rover-Setup-&lt;version&gt;.exe</code>) installs Rover for your Windows user and adds a Start-menu entry.</li><li><strong>Portable</strong> (<code>rover.exe</code>) runs from any folder you can write to.</li></ul>
+<h4 id="rover-says-webview2-is-missing">Rover says WebView2 is missing</h4>
+<p>Rover's window uses Microsoft Edge WebView2, which is included in Windows 11 and most Windows 10 PCs. If it is missing, Rover offers to open the <a href="https://developer.microsoft.com/microsoft-edge/webview2/">Microsoft WebView2 download page</a> or to use your browser instead. Install the WebView2 Runtime and start Rover again.</p>
+<h3 id="updating">Updating</h3>
+<h4 id="how-do-i-update">How do I update?</h4>
+<p>Rover checks GitHub Releases for new versions by default. When an update is available, a badge appears in the app. You can also use <strong>Settings → Updates → Check for updates</strong>. Rover verifies each update's SHA-256 checksum, and signed releases are also checked with an ed25519 signature.</p>
+<h4 id="how-do-i-turn-off-update-checks">How do I turn off update checks?</h4>
+<p>Turn off <strong>Check automatically</strong> in Settings → Updates, or set the environment variable <code>ROVER_NO_UPDATE_CHECK=1</code>.</p>
+<h4 id="do-updates-remove-my-settings-or-projects">Do updates remove my settings or projects?</h4>
+<p>No. Updates keep your settings and projects.</p>
+<h3 id="where-rover-keeps-its-data">Where Rover keeps its data</h3>
+<table><thead><tr><th scope="col">Folder</th><th scope="col">Contents</th></tr></thead><tbody><tr><td><code>%APPDATA%\Rover</code></td><td>Settings (<code>config.json</code>), encrypted secrets, Rover Analytics data, contact form messages, Jiv history</td></tr><tr><td><code>%LOCALAPPDATA%\Rover</code></td><td>Offline AI files, window data, <code>rover.log</code></td></tr><tr><td><code>Documents\Rover</code></td><td>Project files, deploy history, local backups</td></tr></tbody></table>
+<p>To open a folder, paste its path into the File Explorer address bar.</p>
+<p>Older versions used folders named <code>Dilreet</code> or <code>HostPanel</code>. Rover moves them on first start when it can.</p>
+<h3 id="how-do-i-reset-rover">How do I reset Rover?</h3>
+<ol><li>Close Rover.</li><li>To reset settings only, rename or delete <code>%APPDATA%\Rover</code>. Rover creates new settings on the next start. This removes saved servers, tokens and keys from Rover.</li><li>To start completely fresh, also remove <code>%LOCALAPPDATA%\Rover</code>. Your project files in <code>Documents\Rover</code> are separate; keep them if you still need them.</li></ol>
+<p>Make a copy of the folders before deleting them if you might need them later.</p>
+<h3 id="how-do-i-uninstall-rover">How do I uninstall Rover?</h3>
+<p>Uninstall Rover from <strong>Settings → Apps → Installed apps</strong> in Windows, or delete <code>rover.exe</code> if you use the portable copy. Uninstalling keeps your settings and projects. To remove them too, delete the folders listed above.</p>
+<h3 id="ssh-and-connection-problems">SSH and connection problems</h3>
+<h4 id="rover-asks-for-my-server-password-every-time">Rover asks for my server password every time</h4>
+<p>SSH passwords are kept in memory only and are not saved. When you connect with a password, keep <strong>Remember this server</strong> ticked, or click <strong>Remember this server for next time</strong>. Rover then installs its own SSH key on the server, so it can reconnect without the password.</p>
+<h4 id="server-host-key-changed">"SERVER HOST KEY CHANGED"</h4>
+<p>The server's identity is different from the one Rover saved. This happens after a server is reinstalled or rebuilt. If you did that, click <strong>Forget host key</strong> in Setup and connect again. If you did not, stop and check the server, because someone may be intercepting the connection.</p>
+<h4 id="rover-cannot-connect">Rover cannot connect</h4>
+<ul><li>Check that the server is running and reachable, and that port 22 is open.</li><li>Check the IP address, SSH user and port in Settings.</li><li>If you use your own SSH key, check the key file still exists. PuTTY <code>.ppk</code> keys must be converted with PuTTYgen.</li><li>If the SSH user is not <code>root</code>, the user needs <code>sudo</code> rights.</li></ul>
+<h4 id="rover-says-it-is-reconnecting">Rover says it is reconnecting</h4>
+<p>Rover reconnects by itself when the connection drops, if its SSH key is installed on the server. If it cannot reconnect, connect again from the app.</p>
+<h3 id="crash-reports">Crash reports</h3>
+<p>If Rover crashes, it saves a crash report in <code>%APPDATA%\Rover\crashes</code> (the last 10 are kept). Nothing is sent automatically. On the next start, Rover shows a notice with <strong>Report on GitHub</strong>, which opens a new issue with the redacted report filled in for you to review and submit, and <strong>Dismiss</strong>. Please check the report for anything private before you submit it, because GitHub issues are public.</p>
+<h3 id="privacy-and-security">Privacy and security</h3>
+<ul><li><a href="privacy.html">Privacy policy</a></li><li><a href="terms.html">Terms of use</a></li><li><a href="https://github.com/aamitojj/rover/blob/main/SECURITY.md">Security policy</a></li></ul>
+</main>
+<footer class="site">
+  <div class="wrap">
+    <nav aria-label="Footer">
+      <a href="privacy.html">Privacy policy</a>
+      <a href="terms.html">Terms of use</a>
+      <a href="support.html">Support &amp; FAQ</a>
+      <a href="https://github.com/aamitojj/rover/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/aamitojj/rover">Source code on GitHub</a>
+    </nav>
+    <p>Rover is beta software. Contact: <a href="https://github.com/aamitojj/rover/issues">GitHub issues</a> or [contact email].</p>
+  </div>
+</footer>
+</body>
+</html>

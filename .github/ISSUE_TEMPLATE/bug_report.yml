@@ -1,0 +1,70 @@
+name: Bug report
+description: Report something in Rover that does not work as expected
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please **do not** report security problems here. See [SECURITY.md](https://github.com/aamitojj/rover/blob/main/SECURITY.md).
+  - type: input
+    id: rover-version
+    attributes:
+      label: Rover version
+      description: Shown in Settings, or in the release you downloaded.
+      placeholder: "0.10.0-beta.7"
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+  - type: dropdown
+    id: install-type
+    attributes:
+      label: How did you install Rover?
+      options:
+        - Installer (Rover-Setup)
+        - Portable (rover.exe)
+        - Built from source
+        - Not sure
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See error ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Useful logs: `%LOCALAPPDATA%\Rover\rover.log`, `%TEMP%\Rover-update.log` for update problems, and the job log shown in Rover.
+        **Remove passwords, API tokens, private keys and other secrets before pasting.**
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Remove secrets and personal details from screenshots too.
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Check
+      options:
+        - label: I removed passwords, tokens, private keys and other secrets from this report.
+          required: true

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rover: Netlify-style hosting on your own server, for Windows</title>
+<meta name="description" content="Rover is a Windows desktop app that publishes websites to your own server, with Coolify or nginx, domains, HTTPS, analytics, backups and the Jiv assistant.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site">
+  <div class="wrap nav">
+    <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34">Rover</a>
+    <nav class="links" aria-label="Main">
+      <a href="index.html" aria-current="page">Home</a>
+      <a href="download.html">Download</a>
+      <a href="support.html">Support & FAQ</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a class="btn" href="https://github.com/aamitojj/rover/releases/latest">Download</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap ">
+<section class="hero">
+  <div>
+    <span class="badge">Beta for Windows</span>
+    <h1>Netlify-style hosting, on your own server</h1>
+    <p class="lead">Rover is a Windows desktop app that publishes websites to a server you control. Drop a folder, paste a Git link or import from Netlify, and your site can be online with HTTPS. You don't need Docker, the command line or GitHub.</p>
+    <div class="actions">
+      <a class="btn" href="https://github.com/aamitojj/rover/releases/latest">Download for Windows</a>
+      <a class="btn secondary" href="https://github.com/aamitojj/rover">View source on GitHub</a>
+    </div>
+  </div>
+  <img class="logo-big" src="assets/logo.svg" alt="Rover logo" width="260" height="260">
+</section>
+<section aria-labelledby="features">
+  <h2 id="features">What Rover does</h2>
+  <div class="grid">
+    <div class="card"><h3>Coolify or nginx direct hosting</h3><p>Rover sets up and drives Coolify on a VPS for you. Or use nginx direct hosting over SSH on Ubuntu, Debian or Oracle Linux, without Docker or Coolify.</p></div>
+    <div class="card"><h3>One-click deploys</h3><p>Deploy a folder or zip. Every deploy is kept on your PC, so you can compare deploys, download one, or publish an older one again.</p></div>
+    <div class="card"><h3>Git import and auto-deploy</h3><p>Import a project from a Git link, such as GitHub or GitLab, and turn on auto-deploy. You can also import from Netlify.</p></div>
+    <div class="card"><h3>Domains and DNS</h3><p>Rover recognises your registrar and shows the exact DNS steps. With a GoDaddy or Porkbun API key it can add the records itself, and "fully automatic" can move DNS to Cloudflare.</p></div>
+    <div class="card"><h3>HTTPS / SSL</h3><p>Sites get an instant <code>sslip.io</code> address with HTTPS, and Rover can set up HTTPS for your own domain, including optional certbot certificates with nginx direct hosting.</p></div>
+    <div class="card"><h3>Analytics</h3><p>Optional first-party analytics with no cookies. You can also connect Google Analytics, Search Console and AdSense to see reports.</p></div>
+    <div class="card"><h3>Backups</h3><p>Local ZIP backups, with optional cloud backup destinations in S3-compatible storage or Supabase Storage. Backups do not include secrets.</p></div>
+    <div class="card"><h3>Jiv assistant</h3><p>Jiv answers questions, explains errors and walks you through steps. It can do tasks for you after you confirm them. It uses AI on your PC by default, or a cloud AI only if you choose one.</p></div>
+    <div class="card"><h3>Your data stays on your PC</h3><p>Saved API keys and tokens are encrypted with Windows DPAPI. Rover has no account with the developer and sends no telemetry to the developer.</p></div>
+  </div>
+</section>
+<section aria-labelledby="privacy-note">
+  <h2 id="privacy-note">Privacy</h2>
+  <p>Read the <a href="privacy.html">privacy policy</a> and the <a href="terms.html">terms of use</a>.</p>
+</section>
+</main>
+<footer class="site">
+  <div class="wrap">
+    <nav aria-label="Footer">
+      <a href="privacy.html">Privacy policy</a>
+      <a href="terms.html">Terms of use</a>
+      <a href="support.html">Support &amp; FAQ</a>
+      <a href="https://github.com/aamitojj/rover/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/aamitojj/rover">Source code on GitHub</a>
+    </nav>
+    <p>Rover is beta software. Contact: <a href="https://github.com/aamitojj/rover/issues">GitHub issues</a> or [contact email].</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.12.0.schema.json
+
+PackageIdentifier: aamitojj.Rover
+PackageVersion: ${VERSION}
+PackageLocale: en-US
+Publisher: Rover
+PublisherUrl: https://github.com/aamitojj/rover
+PublisherSupportUrl: https://github.com/aamitojj/rover/issues
+PrivacyUrl: https://aamitojj.github.io/rover/privacy.html
+PackageName: Rover
+PackageUrl: https://aamitojj.github.io/rover/
+License: ${LICENSE}
+LicenseUrl: https://github.com/aamitojj/rover/blob/main/LICENSE
+ShortDescription: Netlify-style website hosting on your own server, from a Windows desktop app.
+Description: |-
+  Rover is a Windows desktop app that publishes websites to a server you control.
+  It sets up and drives Coolify, or uses nginx direct hosting, and handles deploys,
+  Git import, domains and DNS, HTTPS, analytics and backups. The built-in assistant
+  Jiv answers questions and can walk you through steps.
+Tags:
+  - hosting
+  - deployment
+  - static-site
+  - coolify
+  - nginx
+  - self-hosted
+  - websites
+ReleaseNotesUrl: https://github.com/aamitojj/rover/releases/tag/v${VERSION}
+Documentations:
+  - DocumentLabel: FAQ
+    DocumentUrl: https://aamitojj.github.io/rover/support.html
+ManifestType: defaultLocale
+ManifestVersion: 1.12.0

@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest an idea or improvement for Rover
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe what you are trying to do and what is difficult today.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like Rover to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways you have tried
+  - type: input
+    id: rover-version
+    attributes:
+      label: Rover version (optional)
