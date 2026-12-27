@@ -521,6 +521,12 @@ func rememberManagedKey(ctx context.Context, usedPassword bool, remember *bool) 
 	return true, ""
 }
 
+// shellInDoubleQuote quotes s for use inside an existing double-quoted shell
+// string: the double quotes are closed, s is single-quoted, and they reopen.
+func shellInDoubleQuote(s string) string {
+	return `"` + shellQuote(s) + `"`
+}
+
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }

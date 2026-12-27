@@ -171,7 +171,7 @@ hp_reload() {
     return 1
   fi
 }
-`, key, slug)
+`, key, shellInDoubleQuote(slug))
 }
 
 // liteHosts: the names a lite server answers to for a project.

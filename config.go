@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -281,6 +282,11 @@ func loadConfig() error {
 		c.SSHPort = 22
 	}
 	migrated := migrateConfig(c) || moved
+	if n := dropInvalidSlugSites(c); n > 0 {
+		migrated = true
+		log.Printf("ignored %d project(s) with an invalid project id in the settings file", n)
+		notify("warn", "", fmt.Sprintf("%d project(s) with an invalid project id were ignored. They were removed from Rover's project list; their files were not touched.", n))
+	}
 	if k := legacyKept("docs"); k != "" && c.ProjectsDir == "" {
 		c.ProjectsDir = filepath.Join(k, "Projects") // could not be moved: keep using it
 		migrated = true
@@ -294,6 +300,26 @@ func loadConfig() error {
 	}
 	cfgMu.Unlock()
 	return nil
+}
+
+// dropInvalidSlugSites removes projects whose id is not a valid slug. Such an
+// id can only come from an edited or damaged settings file, and it could carry
+// shell characters into server commands. Returns how many were removed.
+func dropInvalidSlugSites(c *Config) int {
+	kept := c.Sites[:0]
+	dropped := 0
+	for _, s := range c.Sites {
+		if s == nil || !validSlug(s.Slug) {
+			dropped++
+			continue
+		}
+		kept = append(kept, s)
+	}
+	for i := len(kept); i < len(c.Sites); i++ {
+		c.Sites[i] = nil
+	}
+	c.Sites = kept
+	return dropped
 }
 
 // saveConfigLocked writes the config atomically. Caller must hold cfgMu.

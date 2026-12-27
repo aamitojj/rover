@@ -291,8 +291,8 @@ func incPrelude(p *incPlan) string {
 	}
 	d := "HPDEL_" + randHex(6)
 	var b strings.Builder
-	fmt.Fprintf(&b, "PREV=\"$BASE/releases/%s\"\n", p.Prev)
-	fmt.Fprintf(&b, "if [ ! -d \"$PREV\" ] || [ \"$(readlink \"$BASE/html\")\" != \"releases/%s\" ]; then rmdir \"$REL\"; echo \"HP_NEED_FULL: the live release changed; sending all files\"; exit 42; fi\n", p.Prev)
+	fmt.Fprintf(&b, "PREV=\"$BASE/releases/%s\"\n", shellInDoubleQuote(p.Prev))
+	fmt.Fprintf(&b, "if [ ! -d \"$PREV\" ] || [ \"$(readlink \"$BASE/html\")\" != \"releases/%s\" ]; then rmdir \"$REL\"; echo \"HP_NEED_FULL: the live release changed; sending all files\"; exit 42; fi\n", shellInDoubleQuote(p.Prev))
 	b.WriteString("cp -a \"$PREV/.\" \"$REL/\"\n")
 	if len(p.Deleted) > 0 {
 		fmt.Fprintf(&b, "while IFS= read -r f; do [ -n \"$f\" ] && rm -f -- \"$REL/$f\"; done <<'%s'\n", d)

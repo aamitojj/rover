@@ -365,19 +365,25 @@ var (
 	// Labelled secrets: "password=x", "api_key: x", "Authorization: Bearer x",
 	// "Bearer x", "Basic x". Group 1 is the label, group 2 the separator,
 	// group 3 an optional auth scheme kept in the output, group 4 the value.
-	reLabelledSecret = regexp.MustCompile(`(?i)\b(authorization|proxy-authorization|bearer|basic|token|password|passwd|pwd|passphrase|secret|api[_-]?key|access[_-]?key|client[_-]?secret|aws[_-]?secret[_-]?access[_-]?key)\b(["']?\s*[:=]\s*["']?|\s+)(?:(bearer|basic|token)\s+)?("[^"\s]*"|'[^'\s]*'|[^\s"',;]+)`)
-	reSslipIP        = regexp.MustCompile(`\.(\d{1,3}(?:[.-]\d{1,3}){3})\.(sslip|nip)\.io`)
+	reLabelledSecret = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:[A-Za-z0-9]+[_-])*(?:authorization|proxy-authorization|bearer|basic|token|password|passwd|pwd|passphrase|secret|api[_-]?key|access[_-]?key|client[_-]?secret|key|pass))(["']?(?:[ \t]*[:=][ \t]*|%3D|%3A)[ \t]*["']?|[ \t]+)(?:(bearer|basic|token)\s+)?("[^"\s]*"|'[^'\s]*'|[^\s"',;&]+)`)
+	// Passwords in URLs: scheme://user:password@host
+	reURLPassword = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.\-]*://[^\s/:@]*:)([^\s/@]+)@`)
+	reSslipIP     = regexp.MustCompile(`\.(\d{1,3}(?:[.-]\d{1,3}){3})\.(sslip|nip)\.io`)
 )
 
 // redact removes secrets always and IP addresses when ips is true.
 func redact(s string, ips bool) string {
+	s = reURLPassword.ReplaceAllString(s, "${1}[hidden]@")
 	s = reLabelledSecret.ReplaceAllStringFunc(s, func(m string) string {
 		g := reLabelledSecret.FindStringSubmatch(m)
-		label, sep, scheme, val := g[1], g[2], g[3], g[4]
+		lead, label, sep, scheme, val := g[1], g[2], g[3], g[4], g[5]
 		if val == "[hidden]" {
 			return m
 		}
-		spaceSeparated := !strings.ContainsAny(sep, ":=")
+		if strings.EqualFold(val, "bearer") || strings.EqualFold(val, "basic") {
+			return m // "Authorization: Bearer" with no token after it
+		}
+		spaceSeparated := !strings.ContainsAny(sep, ":=") && !strings.Contains(sep, "%")
 		if spaceSeparated && scheme == "" {
 			switch strings.ToLower(label) {
 			case "bearer", "basic":
@@ -393,7 +399,7 @@ func redact(s string, ips bool) string {
 		if len(strings.Trim(val, `"'`)) < 4 && scheme == "" {
 			return m
 		}
-		out := label + sep
+		out := lead + label + sep
 		if scheme != "" {
 			out += scheme + " "
 		}
