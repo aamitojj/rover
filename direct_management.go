@@ -40,7 +40,7 @@ if [ -f "$INC" ]; then
 fi
 %s
 echo "Nginx project disabled."
-`, shellQuote(base), slug, cleanup)
+`, shellQuote(base), shellInDoubleQuote(slug), cleanup)
 }
 
 func deleteDirectSite(j *Job, c *Config, s *Site, p *ServerProfile, keep bool) error {

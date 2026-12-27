@@ -66,7 +66,7 @@ type gdClient struct {
 }
 
 func newGoDaddy(c RegistrarCred) *gdClient {
-	g := &gdClient{http: &http.Client{Timeout: 20 * time.Second}}
+	g := &gdClient{http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: sameOriginRedirect}}
 	if c.Mode == "pat" {
 		g.auth, g.v3 = "Bearer "+secret(c.Key), true
 	} else {
@@ -205,7 +205,7 @@ type pbClient struct {
 }
 
 func newPorkbun(c RegistrarCred) *pbClient {
-	return &pbClient{key: secret(c.Key), secret: secret(c.Secret), http: &http.Client{Timeout: 20 * time.Second}}
+	return &pbClient{key: secret(c.Key), secret: secret(c.Secret), http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: sameOriginRedirect}}
 }
 
 func (p *pbClient) do(path string, fields map[string]any, out any) error {

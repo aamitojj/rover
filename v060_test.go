@@ -429,7 +429,7 @@ func TestIncrementalPlan(t *testing.T) {
 		t.Fatalf("changed %v deleted %v", ch, del)
 	}
 	pre := incPrelude(&incPlan{Prev: "20261120-101010", Deleted: del})
-	for _, want := range []string{`PREV="$BASE/releases/20261120-101010"`, `cp -a "$PREV/." "$REL/"`, "gone.css", "exit 42"} {
+	for _, want := range []string{`PREV="$BASE/releases/"'20261120-101010'""`, `cp -a "$PREV/." "$REL/"`, "gone.css", "exit 42"} {
 		if !strings.Contains(pre, want) {
 			t.Errorf("prelude missing %q:\n%s", want, pre)
 		}

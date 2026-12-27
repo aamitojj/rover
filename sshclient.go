@@ -188,6 +188,9 @@ func connectSSHLocked(password, passphrase string) (fingerprint string, firstTim
 	if c.ServerIP == "" || c.SSHUser == "" {
 		return "", false, errors.New("enter the server IP and SSH user first")
 	}
+	if err := checkSSHUser(c.SSHUser); err != nil {
+		return "", false, err
+	}
 	var auths []ssh.AuthMethod
 	if c.SSHKeyPath != "" {
 		keyBytes, err := os.ReadFile(c.SSHKeyPath)
@@ -516,6 +519,12 @@ func rememberManagedKey(ctx context.Context, usedPassword bool, remember *bool) 
 		return false, "Connected, but Rover could not save its key on the server, so you may need the password again next time: " + err.Error()
 	}
 	return true, ""
+}
+
+// shellInDoubleQuote quotes s for use inside an existing double-quoted shell
+// string: the double quotes are closed, s is single-quoted, and they reopen.
+func shellInDoubleQuote(s string) string {
+	return `"` + shellQuote(s) + `"`
 }
 
 func shellQuote(s string) string {

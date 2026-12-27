@@ -90,8 +90,19 @@ func httpsOnlyRedirect(req *http.Request, via []*http.Request) error {
 	if req.URL.Scheme != "https" {
 		return errors.New("refusing a redirect to a non-HTTPS address")
 	}
+	// Archive downloads legitimately redirect to another host (GitHub sends
+	// api.github.com zipball requests to codeload.github.com). Go drops
+	// Authorization across hosts but forwards custom headers such as
+	// PRIVATE-TOKEN, so remove every credential header on a host change.
+	if prev := via[len(via)-1].URL; !strings.EqualFold(req.URL.Host, prev.Host) {
+		for _, h := range credentialHeaders {
+			req.Header.Del(h)
+		}
+	}
 	return nil
 }
+
+var credentialHeaders = []string{"Authorization", "PRIVATE-TOKEN", "Proxy-Authorization", "Cookie", "X-Api-Key", "Api-Key", "apikey"}
 
 var (
 	scpLikeRe = regexp.MustCompile(`^(?:[\w.-]+@)?([\w.-]+\.[a-z]{2,}):(.+)$`)

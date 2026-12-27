@@ -87,7 +87,7 @@ func coolifyClient(coolifyURL, token string, viaSSH bool, st *sshState) (*Coolif
 	if base == "" {
 		return nil, errors.New("Coolify URL is not set")
 	}
-	return &Coolify{base: base + "/api/v1", token: token, http: &http.Client{Timeout: 60 * time.Second, Transport: tr}}, nil
+	return &Coolify{base: base + "/api/v1", token: token, http: &http.Client{Timeout: 60 * time.Second, Transport: tr, CheckRedirect: sameOriginRedirect}}, nil
 }
 
 func (c *Coolify) do(method, path string, body any, out any) error {

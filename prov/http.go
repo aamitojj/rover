@@ -21,9 +21,28 @@ type Transport struct {
 
 func (t *Transport) client() *http.Client {
 	if t != nil && t.Client != nil {
-		return t.Client
+		if t.Client.CheckRedirect != nil {
+			return t.Client
+		}
+		c := *t.Client
+		c.CheckRedirect = sameOriginRedirect
+		return &c
 	}
-	return &http.Client{Timeout: 30 * time.Second}
+	return &http.Client{Timeout: 30 * time.Second, CheckRedirect: sameOriginRedirect}
+}
+
+// sameOriginRedirect follows a redirect only when it keeps the same scheme and
+// host, so credentials (Authorization, apikey, PRIVATE-TOKEN) are never sent
+// to another host or over plain http after an https request.
+func sameOriginRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("too many redirects")
+	}
+	prev := via[len(via)-1].URL
+	if !strings.EqualFold(req.URL.Scheme, prev.Scheme) || !strings.EqualFold(req.URL.Host, prev.Host) || req.URL.User != nil {
+		return fmt.Errorf("refusing a redirect to another host or to plain http")
+	}
+	return nil
 }
 
 // BaseURL returns the official default, or a test override.

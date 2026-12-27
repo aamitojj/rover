@@ -55,7 +55,7 @@ var hostBase = map[string]string{
 	"oracle":       "", // https://iaas.<region>.oraclecloud.com
 }
 
-var hostHTTP = &http.Client{Timeout: 40 * time.Second}
+var hostHTTP = &http.Client{Timeout: 40 * time.Second, CheckRedirect: sameOriginRedirect}
 
 type hostErr struct {
 	Status int

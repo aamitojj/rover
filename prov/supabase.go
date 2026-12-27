@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -63,7 +64,20 @@ func (supabaseProv) Test(ctx context.Context, tr *Transport, creds map[string]st
 	return info, nil
 }
 
+// supabaseRefRe keeps a project ref from changing the host the service role key is sent to.
+var supabaseRefRe = regexp.MustCompile(`^[a-z0-9-]{1,63}$`)
+
+func checkSupabaseRef(ref string) error {
+	if !supabaseRefRe.MatchString(ref) {
+		return fmt.Errorf("the Supabase project ref may only contain lowercase letters, digits and hyphens (up to 63 characters)")
+	}
+	return nil
+}
+
 func supabaseProjectPing(ctx context.Context, tr *Transport, ref, role string, info *Info) error {
+	if err := checkSupabaseRef(ref); err != nil {
+		return err
+	}
 	rest := tr.BaseURL("supabase-rest-"+ref, "https://"+ref+".supabase.co")
 	hdr := map[string]string{"apikey": role, "Authorization": "Bearer " + role}
 	// REST OpenAPI lists tables; a cheap call is HEAD or GET /rest/v1/ with Accept.
@@ -96,6 +110,9 @@ func supabaseProjectPing(ctx context.Context, tr *Transport, ref, role string, i
 
 // SupabaseListTables uses PostgREST. Prefer this over raw SQL.
 func SupabaseListTables(ctx context.Context, tr *Transport, projectRef, serviceRole string) ([]Resource, error) {
+	if err := checkSupabaseRef(strings.TrimSpace(projectRef)); err != nil {
+		return nil, err
+	}
 	rest := tr.BaseURL("supabase-rest-"+projectRef, "https://"+projectRef+".supabase.co")
 	hdr := map[string]string{"apikey": serviceRole, "Authorization": "Bearer " + serviceRole, "Accept": "application/openapi+json"}
 	var spec map[string]any
