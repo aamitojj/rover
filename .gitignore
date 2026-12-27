@@ -10,3 +10,4 @@ screenshots/
 *.dlpack
 *.dlpack.0*
 /web/fonts/*.woff2
+packaging/winget/out/
