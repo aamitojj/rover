@@ -462,6 +462,23 @@ func kickSavedReconnect(c Config) bool {
 	return true
 }
 
+// ensureSSHConnected makes sure the primary SSH session is up before an action
+// uses it. If it is down, it tries one saved-key reconnect first (never a
+// password; reconnectSavedSSH also refuses after a manual Disconnect), so an
+// action does not fail with "not connected" while Rover could reconnect itself.
+func ensureSSHConnected() error {
+	if sshS.connected() {
+		return nil
+	}
+	if err := reconnectSavedSSH(snapshotConfig()); err != nil {
+		return err
+	}
+	if !sshS.connected() {
+		return errNotConnected
+	}
+	return nil
+}
+
 // setKeyRemembered records (for the active server) whether Rover's key is
 // confirmed there. It only writes the config when the value changes.
 func setKeyRemembered(v bool) error {

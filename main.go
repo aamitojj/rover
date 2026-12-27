@@ -343,8 +343,8 @@ func routes() http.Handler {
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/install", func(w http.ResponseWriter, r *http.Request) {
-		if !sshS.connected() {
-			writeErr(w, errNotConnected)
+		if err := ensureSSHConnected(); err != nil {
+			writeErr(w, err)
 			return
 		}
 		var o SetupOptions
@@ -369,8 +369,8 @@ func routes() http.Handler {
 		writeJSON(w, 200, p)
 	})
 	mux.HandleFunc("POST /api/coolify/upgrade", func(w http.ResponseWriter, r *http.Request) {
-		if !sshS.connected() {
-			writeErr(w, errNotConnected)
+		if err := ensureSSHConnected(); err != nil {
+			writeErr(w, err)
 			return
 		}
 		j := newJob("coolify-upgrade", func(j *Job) error { return installCoolifyJob(j, true) })
@@ -754,8 +754,8 @@ func apiCreateSite(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, err)
 				return
 			}
-		} else {
-			writeErr(w, errNotConnected)
+		} else if err := ensureSSHConnected(); err != nil {
+			writeErr(w, err)
 			return
 		}
 	}

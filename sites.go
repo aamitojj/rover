@@ -68,8 +68,8 @@ func provisionSite(j *Job, name, slug string, again bool) error {
 	if err != nil {
 		return err
 	}
-	if !sshS.connected() {
-		return errNotConnected
+	if err := ensureSSHConnected(); err != nil {
+		return err
 	}
 	serverUUID := c.ServerUUID
 	if serverUUID == "" {
@@ -343,6 +343,9 @@ func deploySiteJobX(j *Job, slug, tarball string, files int, size int64, conf st
 		}
 		return deployToAll(j, slug, tarball, files, size, conf)
 	}
+	if err := ensureSSHConnected(); err != nil {
+		return err
+	}
 	_, user, _, err := sshS.get()
 	if err != nil {
 		return err
@@ -539,6 +542,7 @@ func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
 		}
 	}
 	if !keepFiles {
+		_ = ensureSSHConnected()
 		if sshS.connected() {
 			j.Logf("Removing files %s on the server...", siteDir(slug))
 			if out, err := runRemoteOutput(context.Background(), "rm -rf -- "+shellQuote(siteDir(slug))); err != nil {

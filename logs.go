@@ -204,8 +204,8 @@ func fetchSiteLog(ctx context.Context, s *Site, lines int) (string, error) {
 		}
 		return out.String(), nil
 	}
-	if !sshS.connected() {
-		return "", errNotConnected
+	if err := ensureSSHConnected(); err != nil {
+		return "", err
 	}
 	if !uuidRe.MatchString(s.AppUUID) {
 		return "", errors.New("this project is not linked to a server app yet")

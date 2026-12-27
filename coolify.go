@@ -68,6 +68,9 @@ func coolifyClient(coolifyURL, token string, viaSSH bool, st *sshState) (*Coolif
 	tr := &http.Transport{Proxy: http.ProxyFromEnvironment, TLSHandshakeTimeout: 10 * time.Second}
 	base := strings.TrimRight(coolifyURL, "/")
 	if viaSSH {
+		if st == sshS && st != nil && !st.connected() {
+			_ = ensureSSHConnected() // saved key only; falls through to the check below
+		}
 		if st == nil || !st.connected() {
 			return nil, errNotConnected
 		}
