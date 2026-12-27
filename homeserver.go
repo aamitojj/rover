@@ -171,7 +171,7 @@ hp_reload() {
     return 1
   fi
 }
-`, key, slug)
+`, key, shellInDoubleQuote(slug))
 }
 
 // liteHosts: the names a lite server answers to for a project.
@@ -398,6 +398,9 @@ func addHomeServer(label, host string, port int, user string) (string, error) {
 		port = 22
 	}
 	user = firstNonEmpty(strings.TrimSpace(user), "root")
+	if err := checkSSHUser(user); err != nil {
+		return "", err
+	}
 	var id string
 	err := withConfig(func(c *Config) error {
 		for _, sp := range c.Servers {

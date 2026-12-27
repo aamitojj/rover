@@ -153,7 +153,7 @@ func apiSyncNow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "bytes": len(b), "projects": len(payload.Projects)})
 }
 
-var syncDo = func(req *http.Request) (*http.Response, error) { return http.DefaultClient.Do(req) }
+var syncDo = func(req *http.Request) (*http.Response, error) { return credentialHTTP.Do(req) }
 
 func pushSync(ctx context.Context, c *Config, body []byte) error {
 	a := findIntegration(c, c.CloudSync.IntegrationID)
@@ -167,6 +167,9 @@ func pushSync(ctx context.Context, c *Config, body []byte) error {
 		role := strings.TrimSpace(cr["service_role"])
 		if ref == "" || role == "" {
 			return errors.New("the Supabase account needs a project ref and service role key to store sync documents (they stay on this PC, encrypted)")
+		}
+		if err := checkSupabaseRef(ref); err != nil {
+			return err
 		}
 		url := "https://" + ref + ".supabase.co/rest/v1/rover_projects"
 		// Upsert a single metadata row per device into a user-owned table is

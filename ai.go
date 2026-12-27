@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,10 +157,14 @@ func resolveTarget(ctx context.Context, target, model string) (*aiTarget, error)
 		base := p.BaseURL
 		if p.Custom {
 			base = conn.BaseURL
+			// Re-check saved addresses, so one stored before the stricter check cannot send the key over plain http.
+			if err := checkCustomBase(base); err != nil {
+				return nil, &AIError{Kind: "bad_request", Message: err.Error()}
+			}
 			if conn.Name != "" {
 				t.Label, t.Company = conn.Name, conn.Name
 			}
-			t.Cloud = !isLoopbackURL(base)
+			t.Cloud = !localAIBase(base)
 		}
 		extra := map[string]string{}
 		if p.ID == "openrouter" { // optional attribution headers documented by OpenRouter
@@ -167,6 +173,12 @@ func resolveTarget(ctx context.Context, target, model string) (*aiTarget, error)
 		t.Adapter = &openAIAdapter{name: t.Label, base: base, key: key, extra: extra}
 	}
 	return t, nil
+}
+
+// localAIBase reports whether a custom AI address points at this PC or the home network.
+func localAIBase(u string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(u))
+	return err == nil && localAIHost(parsed.Hostname())
 }
 
 func isLoopbackURL(u string) bool {
@@ -339,25 +351,62 @@ var (
 	reIPv4    = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
 	reIPv6    = regexp.MustCompile(`\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b`)
 	reSecrets = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\b(bearer|token|password|passwd|secret|api[_-]?key|authorization)\b(["']?\s*[:=]\s*["']?|\s+)[^\s"',;]{4,}`),
-		regexp.MustCompile(`\b(sk|pk|rk|xai|gsk|ghp|gho|ghs|github_pat|glpat|nfp|sbp|sk-ant|sk-or)[-_][A-Za-z0-9_\-]{12,}`),
+		regexp.MustCompile(`\b(sk|pk|rk|xai|gsk|ghp|gho|ghu|ghs|ghr|github_pat|glpat|nfp|sbp|sk-ant|sk-or)[-_][A-Za-z0-9_\-]{12,}`),
 		regexp.MustCompile(`\bAIza[0-9A-Za-z_\-]{30,}`),
-		regexp.MustCompile(`\b\d+\|[A-Za-z0-9]{30,}\b`), // Laravel Sanctum (Coolify) tokens
-		regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`),
+		regexp.MustCompile(`\bya29\.[A-Za-z0-9_\-\.]{10,}`),                                                  // Google OAuth access token
+		regexp.MustCompile(`\b1//[A-Za-z0-9_\-]{10,}`),                                                       // Google OAuth refresh token
+		regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`),                                                    // AWS access key ID
+		regexp.MustCompile(`(?i)\bGOC?SPX[A-Z0-9]{10,}`),                                                     // Google OAuth client secret / refresh-like
+		regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9\-]{10,}`),                                                // Slack
+		regexp.MustCompile(`\b\d+\|[A-Za-z0-9]{30,}\b`),                                                      // Laravel Sanctum (Coolify) tokens
+		regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)`), // also an unterminated block
 		regexp.MustCompile(`\b[A-Fa-f0-9]{40,}\b`),
 	}
-	reSslipIP = regexp.MustCompile(`\.(\d{1,3}(?:[.-]\d{1,3}){3})\.(sslip|nip)\.io`)
+	// Labelled secrets: "password=x", "api_key: x", "Authorization: Bearer x",
+	// "Bearer x", "Basic x". Group 1 is the label, group 2 the separator,
+	// group 3 an optional auth scheme kept in the output, group 4 the value.
+	reLabelledSecret = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:[A-Za-z0-9]+[_-])*(?:authorization|proxy-authorization|bearer|basic|token|password|passwd|pwd|passphrase|secret|api[_-]?key|access[_-]?key|client[_-]?secret|key|pass))(["']?(?:[ \t]*[:=][ \t]*|%3D|%3A)[ \t]*["']?|[ \t]+)(?:(bearer|basic|token)\s+)?("[^"\s]*"|'[^'\s]*'|[^\s"',;&]+)`)
+	// Passwords in URLs: scheme://user:password@host
+	reURLPassword = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.\-]*://[^\s/:@]*:)([^\s/@]+)@`)
+	reSslipIP     = regexp.MustCompile(`\.(\d{1,3}(?:[.-]\d{1,3}){3})\.(sslip|nip)\.io`)
 )
 
 // redact removes secrets always and IP addresses when ips is true.
 func redact(s string, ips bool) string {
-	for _, re := range reSecrets {
-		s = re.ReplaceAllStringFunc(s, func(m string) string {
-			if sm := reSecrets[0].FindStringSubmatch(m); sm != nil {
-				return sm[1] + sm[2] + "[hidden]"
+	s = reURLPassword.ReplaceAllString(s, "${1}[hidden]@")
+	s = reLabelledSecret.ReplaceAllStringFunc(s, func(m string) string {
+		g := reLabelledSecret.FindStringSubmatch(m)
+		lead, label, sep, scheme, val := g[1], g[2], g[3], g[4], g[5]
+		if val == "[hidden]" {
+			return m
+		}
+		if strings.EqualFold(val, "bearer") || strings.EqualFold(val, "basic") {
+			return m // "Authorization: Bearer" with no token after it
+		}
+		spaceSeparated := !strings.ContainsAny(sep, ":=") && !strings.Contains(sep, "%")
+		if spaceSeparated && scheme == "" {
+			switch strings.ToLower(label) {
+			case "bearer", "basic":
+				// "Bearer <token>": the value is the token.
+			default:
+				// "password reset", "token expired": ordinary words after a
+				// label are left alone unless the value looks like a secret.
+				if !looksLikeSecretValue(val) {
+					return m
+				}
 			}
-			return "[hidden]"
-		})
+		}
+		if len(strings.Trim(val, `"'`)) < 4 && scheme == "" {
+			return m
+		}
+		out := lead + label + sep
+		if scheme != "" {
+			out += scheme + " "
+		}
+		return out + "[hidden]"
+	})
+	for _, re := range reSecrets {
+		s = re.ReplaceAllString(s, "[hidden]")
 	}
 	if ips {
 		s = reSslipIP.ReplaceAllString(s, ".[server-ip].$2.io")
@@ -365,6 +414,15 @@ func redact(s string, ips bool) string {
 		s = reIPv6.ReplaceAllString(s, "[ip]")
 	}
 	return s
+}
+
+// looksLikeSecretValue: at least 8 characters with a digit, or at least 20 characters.
+func looksLikeSecretValue(v string) bool {
+	v = strings.Trim(v, `"'`)
+	if len(v) >= 20 {
+		return true
+	}
+	return len(v) >= 8 && strings.ContainsAny(v, "0123456789")
 }
 
 // appContext summarises Rover's state for the model. It never includes
@@ -700,11 +758,43 @@ func registerAIRoutes(mux *http.ServeMux) {
 }
 
 func checkCustomBase(u string) error {
-	u = strings.TrimSpace(u)
-	if !(strings.HasPrefix(u, "https://") || isLoopbackURL(u) || strings.HasPrefix(u, "http://192.168.") || strings.HasPrefix(u, "http://10.")) {
-		return errors.New("use an https:// address (plain http:// is only allowed for this PC or your home network)")
+	bad := errors.New("use an https:// address (plain http:// is only allowed for this PC or your home network)")
+	parsed, err := url.Parse(strings.TrimSpace(u))
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Opaque != "" {
+		return bad
 	}
-	return nil
+	switch strings.ToLower(parsed.Scheme) {
+	case "https":
+		return nil
+	case "http":
+		if localAIHost(parsed.Hostname()) {
+			return nil
+		}
+	}
+	return bad
+}
+
+// localAIHost reports whether host is this PC or a literal private-network IP.
+// Names are not resolved, so "10.evil.com" or "localhost.evil.com" do not count.
+func localAIHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() { // 127/8 and ::1
+		return true
+	}
+	v4 := ip.To4()
+	if v4 == nil {
+		return false
+	}
+	return v4[0] == 10 ||
+		(v4[0] == 172 && v4[1] >= 16 && v4[1] <= 31) ||
+		(v4[0] == 192 && v4[1] == 168)
 }
 
 func apiAIChat(w http.ResponseWriter, r *http.Request) {

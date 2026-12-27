@@ -372,10 +372,10 @@ drawChat = function () {
   box.scrollTop = box.scrollHeight;
 };
 function artChips(list, cls) { return `<div class="chips ${cls || ""}">${list.map(a => `<button class="chip" data-art="${esc(a.id)}">${esc(a.title)}</button>`).join("")}</div>`; }
-function goButtons(list) { return (list || []).length ? `<div class="row gobtns">${list.map(g => `<a class="btn sm" href="${esc(g.href)}">${esc(g.label)} &rarr;</a>`).join("")}</div>` : ""; }
+function goButtons(list) { return (list || []).length ? `<div class="row gobtns">${list.filter(g => g && safeChatHref(g.href)).map(g => `<a class="btn sm" href="${esc(g.href)}">${esc(g.label)} &rarr;</a>`).join("")}</div>` : ""; }
 msgEl = function (m, i) {
   const busyNow = !m.content && !m.error && !m.diag && !(m.actions || []).length && !m.choices && !m.topics;
-  const el = h(`<div class="msg ${m.role}"><div class="bubble">${m.role === "user" ? esc(m.content).replace(/\n/g, "<br>") : busyNow ? `<span class="spin"></span> ${esc(m.status || "")}` : md(m.content)}</div></div>`);
+  const el = h(`<div class="msg ${safeChatRole(m.role)}"><div class="bubble">${safeChatRole(m.role) === "user" ? esc(m.content).replace(/\n/g, "<br>") : busyNow ? `<span class="spin"></span> ${esc(m.status || "")}` : md(m.content)}</div></div>`);
   const bub = el.firstElementChild;
   (m.notes || []).forEach(n => bub.insertBefore(h(`<div class="small muted note">${esc(n)}</div>`), bub.firstChild));
   if (m.diag) bub.appendChild(diagEl(m.diag, i));
@@ -395,7 +395,7 @@ msgEl = function (m, i) {
 };
 function diagEl(d, i) {
   const icon = { ok: "&#10004;", info: "&#8505;", warn: "&#9888;", fail: "&#10006;" };
-  const el = h(`<div class="diag">${d.name ? `<div class="small muted">Checked ${esc(d.name)} just now</div>` : ""}<ul>${(d.findings || []).map((f, k) => `<li class="lv-${esc(f.level)}"><span class="ic" aria-hidden="true">${icon[f.level] || "•"}</span><div class="grow"><b>${esc(f.title)}</b><div class="small">${esc(f.text)}</div><div class="row">${f.card ? `<button class="sm ${f.card.safe ? "" : "primary"}" data-fix="${k}">${esc(f.card.label)}</button>` : ""}${f.href ? `<a class="btn sm" href="${esc(f.href)}">${esc(f.fix_label || "Open")}</a>` : ""}${f.kb ? `<button class="sm ghost" data-art="${esc(f.kb)}">Learn more</button>` : ""}</div></div></li>`).join("")}</ul></div>`);
+  const el = h(`<div class="diag">${d.name ? `<div class="small muted">Checked ${esc(d.name)} just now</div>` : ""}<ul>${(d.findings || []).map((f, k) => `<li class="lv-${esc(f.level)}"><span class="ic" aria-hidden="true">${icon[f.level] || "•"}</span><div class="grow"><b>${esc(f.title)}</b><div class="small">${esc(f.text)}</div><div class="row">${f.card ? `<button class="sm ${f.card.safe ? "" : "primary"}" data-fix="${k}">${esc(f.card.label)}</button>` : ""}${safeChatHref(f.href) ? `<a class="btn sm" href="${esc(f.href)}">${esc(f.fix_label || "Open")}</a>` : ""}${f.kb ? `<button class="sm ghost" data-art="${esc(f.kb)}">Learn more</button>` : ""}</div></div></li>`).join("")}</ul></div>`);
   el.addEventListener("click", (e) => {
     const b = e.target.closest("[data-fix]"); if (!b) return;
     e.stopPropagation();
@@ -476,7 +476,7 @@ function saveHistory() {
   }), 600);
 }
 (async () => { // chat history lives in a file on this PC (mirrored in localStorage)
-  try { const r = await apiBase("GET", "/api/jiv/history"); if ((r.messages || []).length && !chat.length) { chat = r.messages; drawChat(); } } catch (e) { console.debug("Saved Jiv history could not be loaded."); }
+  try { const r = await apiBase("GET", "/api/jiv/history"); if ((r.messages || []).length && !chat.length) { chat = cleanChatHistory(r.messages); drawChat(); } } catch (e) { console.debug("Saved Jiv history could not be loaded."); }
 })();
 
 sendChat = async function (text, aboutOverride) {

@@ -68,8 +68,8 @@ func provisionSite(j *Job, name, slug string, again bool) error {
 	if err != nil {
 		return err
 	}
-	if !sshS.connected() {
-		return errNotConnected
+	if err := ensureSSHConnected(); err != nil {
+		return err
 	}
 	serverUUID := c.ServerUUID
 	if serverUUID == "" {
@@ -343,6 +343,9 @@ func deploySiteJobX(j *Job, slug, tarball string, files int, size int64, conf st
 		}
 		return deployToAll(j, slug, tarball, files, size, conf)
 	}
+	if err := ensureSSHConnected(); err != nil {
+		return err
+	}
 	_, user, _, err := sshS.get()
 	if err != nil {
 		return err
@@ -490,7 +493,7 @@ ln -sfn "releases/%[2]s" "$BASE/html.new"
 mv -Tf "$BASE/html.new" "$BASE/html" 2>/dev/null || { rm -f "$BASE/html.new" "$BASE/html"; ln -s "releases/%[2]s" "$BASE/html"; }
 hp_reload
 %[9]s
-echo ok`, shellQuote(base), release, shellQuote(app), funcs, def, delim, install, begin, finish)
+echo ok`, shellQuote(base), shellInDoubleQuote(release), shellQuote(app), funcs, def, delim, install, begin, finish)
 }
 
 func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
@@ -539,6 +542,7 @@ func deleteSiteJob(j *Job, slug string, keepFiles bool) error {
 		}
 	}
 	if !keepFiles {
+		_ = ensureSSHConnected()
 		if sshS.connected() {
 			j.Logf("Removing files %s on the server...", siteDir(slug))
 			if out, err := runRemoteOutput(context.Background(), "rm -rf -- "+shellQuote(siteDir(slug))); err != nil {
@@ -597,7 +601,7 @@ func releaseScriptOpts(base, remoteTmp, release string, site *Site, conf string,
   if [ -f "$BASE/nginx-releases/%[1]s.conf" ]; then echo "live release: releases/%[1]s (already up to date)"; exit 0; fi
   echo "Live release configuration missing; refusing to delete the live files." >&2; exit 1
 fi
-rm -rf "$REL"`, release)
+rm -rf "$REL"`, shellInDoubleQuote(release))
 	}
 	delim := "HPCONF_" + randHex(8)
 	return fmt.Sprintf(`set -e
@@ -631,7 +635,7 @@ hp_reload
 cd "$BASE/releases"
 ls -1t | grep -v '^initial$' | tail -n +6 | xargs -r rm -rf --
 for f in "$BASE"/nginx-releases/*.conf; do r=$(basename "$f" .conf); [ "$r" = _default ] || [ -d "$BASE/releases/$r" ] || rm -f "$f"; done
-echo "live release: $(readlink "$BASE/html")"`, shellQuote(base), shellQuote(remoteTmp), release, shellQuote(site.AppUUID), strings.TrimRight(conf, "\n"), delim, funcs, def, pre, htpasswdScript(site), resync, guard, begin, finish)
+echo "live release: $(readlink "$BASE/html")"`, shellQuote(base), shellQuote(remoteTmp), shellInDoubleQuote(release), shellQuote(site.AppUUID), strings.TrimRight(conf, "\n"), delim, funcs, def, pre, htpasswdScript(site), resync, guard, begin, finish)
 }
 
 // useTargetDeployment also selects the engine-aware path for a single

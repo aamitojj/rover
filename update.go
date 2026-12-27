@@ -362,6 +362,9 @@ func ghGet(ctx context.Context, path string, v any) error {
 // /releases/latest (GitHub never returns drafts or pre-releases there); beta
 // looks at the recent releases including pre-releases.
 func fetchRelease(ctx context.Context, repo, channel string) (*ghRelease, error) {
+	if updateChecksDisabled() {
+		return nil, errUpdateChecksOff
+	}
 	if channel == "beta" {
 		var list []ghRelease
 		if err := ghGet(ctx, "/repos/"+repo+"/releases?per_page=20", &list); err != nil {
@@ -401,6 +404,9 @@ func installedCopy() bool {
 	_, err = os.Stat(filepath.Join(filepath.Dir(exe), "unins000.exe"))
 	return err == nil
 }
+
+// installedCopyForTest lets tests pretend this is an installed copy.
+var installedCopyForTest *bool
 
 // pickAsset chooses what to download: the installer for installed copies,
 // rover.exe for portable ones, whichever exists otherwise.
@@ -462,9 +468,21 @@ func infoFromRelease(r *ghRelease, u UpdateSettings, goos string, installed bool
 	return in
 }
 
+var errUpdateChecksOff = errors.New("update checks are switched off on this computer (ROVER_NO_UPDATE_CHECK)")
+
+// updateChecksDisabled reports whether ROVER_NO_UPDATE_CHECK (or an older
+// prefix) is set. No request to GitHub is made while it is set.
+func updateChecksDisabled() bool {
+	v := strings.TrimSpace(envOr("NO_UPDATE_CHECK"))
+	return v != "" && v != "0" && !strings.EqualFold(v, "false")
+}
+
 // checkForUpdate asks GitHub and caches the answer. It never returns an
 // error: problems are reported in the info (Offline / Error).
 func checkForUpdate(ctx context.Context) *UpdateInfo {
+	if updateChecksDisabled() {
+		return &UpdateInfo{Current: Version, Checked: time.Now().UTC().Format(time.RFC3339), Error: "Update checks are switched off on this computer (ROVER_NO_UPDATE_CHECK)."}
+	}
 	c := snapshotConfig()
 	u := updateSettings(&c)
 	now := time.Now()
@@ -594,15 +612,16 @@ func verifySumsSignature(ctx context.Context, r *ghRelease, sums []byte) error {
 }
 
 // downloadVerified saves the asset to path and returns an error unless its
-// sha256 matches SHA256SUMS.txt.
-func downloadVerified(ctx context.Context, j *Job, r *ghRelease, a *ghAsset, path string) error {
+// sha256 matches SHA256SUMS.txt. On success it returns that expected sha256
+// (from the signed SHA256SUMS.txt), so the file can be checked again later.
+func downloadVerified(ctx context.Context, j *Job, r *ghRelease, a *ghAsset, path string) (string, error) {
 	want, err := expectedSum(ctx, r, a)
 	if err != nil {
-		return err
+		return "", err
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".rover-update-*")
 	if err != nil {
-		return fmt.Errorf("cannot save the download (%s): %w", path, err)
+		return "", fmt.Errorf("cannot save the download (%s): %w", path, err)
 	}
 	defer os.Remove(f.Name())
 	h := sha256.New()
@@ -612,24 +631,24 @@ func downloadVerified(ctx context.Context, j *Job, r *ghRelease, a *ghAsset, pat
 		err = f.Sync()
 	}
 	if err := errors.Join(err, f.Close()); err != nil {
-		return err
+		return "", err
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
 	j.Logf("Downloaded %.1f MB, sha256 %s", float64(n)/1e6, sum)
 	if sum != want {
-		return fmt.Errorf("checksum mismatch: SHA256SUMS.txt says %s. The update was NOT installed", want)
+		return "", fmt.Errorf("checksum mismatch: SHA256SUMS.txt says %s. The update was NOT installed", want)
 	}
 	if a.Size > 0 && n != a.Size {
-		return errors.New("download size differs from the release metadata")
+		return "", errors.New("download size differs from the release metadata")
 	}
 	if err := os.Chmod(f.Name(), 0o755); err != nil {
-		return err
+		return "", err
 	}
 	if err := os.Rename(f.Name(), path); err != nil {
-		return err
+		return "", err
 	}
 	j.Logf("Checksum matches SHA256SUMS.txt.")
-	return nil
+	return want, nil
 }
 
 type progressWriter struct {
@@ -677,7 +696,11 @@ func updateJob(want string) func(j *Job) error {
 			j.Logf("You already have the latest version (%s).", Version)
 			return nil
 		}
-		a, kind := pickAsset(r, updateGOOS, installedCopy())
+		installed := installedCopy()
+		if installedCopyForTest != nil {
+			installed = *installedCopyForTest
+		}
+		a, kind := pickAsset(r, updateGOOS, installed)
 		if a == nil {
 			return fmt.Errorf("release %s has no Windows download for this copy. Download it from %s", r.version(), r.Page)
 		}
@@ -689,23 +712,125 @@ func updateJob(want string) func(j *Job) error {
 		if resolved, e := filepath.EvalSymlinks(exe); e == nil {
 			exe = resolved
 		}
-		var path string
+		var path, dir string
 		if kind == "installer" {
-			path = filepath.Join(os.TempDir(), "Rover-Setup-"+safeVer(r.version())+".exe")
+			// A private folder with a random name, so nobody can predict the
+			// path and swap the installer between the check and the launch.
+			cleanupStaleInstallerDirs()
+			dir, err = os.MkdirTemp(os.TempDir(), installerDirPrefix)
+			if err != nil {
+				return fmt.Errorf("cannot create a folder for the installer: %w", err)
+			}
+			path = filepath.Join(dir, "Rover-Setup-"+safeVer(r.version())+".exe")
 		} else {
-			path = exe + ".new"
+			// A private folder with a random name next to the program (same
+			// volume, so the swap can rename it), instead of the predictable
+			// rover.exe.new path.
+			cleanupStalePortableDirs(filepath.Dir(exe))
+			dir, err = os.MkdirTemp(filepath.Dir(exe), portableDirPrefix)
+			if err != nil {
+				return fmt.Errorf("cannot create a folder for the download: %w", err)
+			}
+			path = filepath.Join(dir, "rover.new")
 		}
-		if err := downloadVerified(ctx, j, r, a, path); err != nil {
+		want, err := downloadVerified(ctx, j, r, a, path)
+		if err != nil {
+			if dir != "" {
+				_ = os.RemoveAll(dir)
+			}
 			return err
 		}
 		j.SetProgress(90, "Installing")
+		if afterDownloadHook != nil {
+			afterDownloadHook(path)
+		}
+		// Check the file again right before it is launched or swapped in.
+		if err := recheckInstaller(path, want); err != nil {
+			_ = os.RemoveAll(dir)
+			return err
+		}
 		if installHook != nil {
-			return installHook(kind, path)
+			err := installHook(kind, path)
+			if dir != "" {
+				_ = os.RemoveAll(dir)
+			}
+			return err
 		}
 		if kind == "installer" {
-			return runInstaller(j, path, r.version())
+			if err := runInstaller(j, path, r.version()); err != nil {
+				_ = os.RemoveAll(dir)
+				return err
+			}
+			return nil
 		}
-		return swapExe(j, exe, path, r.version())
+		err = swapExe(j, exe, path, r.version())
+		// swapExe moves the file out of the folder, or removes it on failure.
+		_ = os.Remove(dir)
+		return err
+	}
+}
+
+// afterDownloadHook lets tests change the installer after it was verified and
+// before it is checked again.
+var afterDownloadHook func(path string)
+
+const installerDirPrefix = "rover-setup-"
+
+// recheckInstaller hashes the installer again and refuses it if it no longer
+// matches the sha256 from the signed SHA256SUMS.txt.
+func recheckInstaller(path, want string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("cannot read the downloaded installer again: %w. The update was NOT installed", err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return fmt.Errorf("cannot read the downloaded installer again: %w. The update was NOT installed", err)
+	}
+	if want == "" || hex.EncodeToString(h.Sum(nil)) != strings.ToLower(want) {
+		return errors.New("the downloaded installer changed after it was verified. The update was NOT installed")
+	}
+	return nil
+}
+
+// cleanupStaleInstallerDirs removes installer folders left by earlier runs.
+// Only folders older than a day are removed, so an installer that is still
+// running is never touched.
+func cleanupStaleInstallerDirs() {
+	tmp := os.TempDir()
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), installerDirPrefix) {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+			_ = os.RemoveAll(filepath.Join(tmp, e.Name()))
+		}
+	}
+}
+
+const portableDirPrefix = ".rover-update-"
+
+// cleanupStalePortableDirs removes portable download folders left next to the
+// program by earlier runs. Only folders older than a day are removed.
+func cleanupStalePortableDirs(parent string) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), portableDirPrefix) {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+			_ = os.RemoveAll(filepath.Join(parent, e.Name()))
+		}
 	}
 }
 

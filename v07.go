@@ -422,8 +422,8 @@ func registerV07Routes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		if !sshS.connected() {
-			writeErr(w, errNotConnected)
+		if err := ensureSSHConnected(); err != nil {
+			writeErr(w, err)
 			return
 		}
 		j := newJob("home-setup", func(j *Job) error { return homeSetupJob(j, req) })

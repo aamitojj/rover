@@ -123,6 +123,9 @@ var connectProfile = func(c *Config, p *ServerProfile) (*sshState, error) {
 	if st.connected() {
 		return st, nil
 	}
+	if err := checkSSHUser(firstNonEmpty(p.SSHUser, "root")); err != nil {
+		return nil, err
+	}
 	if p.HostKey == "" {
 		return nil, fmt.Errorf("Rover has not connected to %s yet. Open Hosting accounts, click Use this server once, then try again", p.Label)
 	}

@@ -48,6 +48,7 @@ var (
 
 const maxJobLines = 20000
 const maxJobLineBytes = 16 << 10
+
 const finishedJobRetention = 24 * time.Hour
 
 func randHex(n int) string {
@@ -112,11 +113,11 @@ func (j *Job) addLine(s string) {
 		j.logBase += dropped
 		j.lines = append([]string(nil), j.lines[dropped:]...)
 	}
-	j.lines = append(j.lines, boundedLogLine(s))
+	j.lines = append(j.lines, boundedLogLine(redact(stripANSI(s), false)))
 	cb := j.onLine
 	j.mu.Unlock()
 	if cb != nil {
-		cb(j, s)
+		cb(j, redact(stripANSI(s), false))
 	}
 }
 
@@ -202,7 +203,7 @@ func (j *Job) Write(p []byte) (int, error) {
 	parts := strings.Split(s, "\n")
 	lines := parts[:len(parts)-1]
 	for i, l := range lines {
-		lines[i] = boundedLogLine(stripANSI(l))
+		lines[i] = boundedLogLine(redact(stripANSI(l), false))
 		if len(j.lines) >= maxJobLines {
 			dropped := len(j.lines) - maxJobLines/2
 			j.logBase += dropped
@@ -210,7 +211,13 @@ func (j *Job) Write(p []byte) (int, error) {
 		}
 		j.lines = append(j.lines, lines[i])
 	}
-	j.partial = boundedLogLine(parts[len(parts)-1])
+	// The unfinished line is not shown until it ends, so a secret split
+	// across writes is redacted as a whole.
+	j.partial = parts[len(parts)-1]
+	if len(j.partial) > maxJobLineBytes {
+		// Too long to be one sensible line: redact and cut what is there.
+		j.partial = boundedLogLine(redact(stripANSI(j.partial), false))
+	}
 	cb := j.onLine
 	j.mu.Unlock()
 	if cb != nil {
@@ -224,7 +231,7 @@ func (j *Job) Write(p []byte) (int, error) {
 func (j *Job) finish(err error) {
 	j.mu.Lock()
 	if j.partial != "" {
-		j.lines = append(j.lines, stripANSI(j.partial))
+		j.lines = append(j.lines, boundedLogLine(redact(stripANSI(j.partial), false)))
 		j.partial = ""
 	}
 	j.done = true
@@ -236,8 +243,8 @@ func (j *Job) finish(err error) {
 		}
 	}
 	if err != nil {
-		j.err = err.Error()
-		j.lines = append(j.lines, "ERROR: "+err.Error())
+		j.err = redact(err.Error(), false)
+		j.lines = append(j.lines, "ERROR: "+j.err)
 	} else {
 		j.lines = append(j.lines, fmt.Sprintf("Finished in %s.", time.Since(j.started).Round(time.Second)))
 	}

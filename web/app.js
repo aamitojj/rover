@@ -1499,7 +1499,16 @@ route(/^\/deploys$/, async () => {
 route(/^\/guide$/, async () => { view().innerHTML = ""; view().appendChild(document.importNode($("#tpl-guide").content, true)); }, "settings");
 
 // ---------- assistant ----------
-let chat = store("chat") || [];
+// Chat history comes from localStorage or a file on this PC, so treat it as
+// untrusted: keep only messages with a known role.
+// Links kept in chat history may only point inside Rover or to http(s) pages.
+function safeChatHref(u) { return typeof u === "string" && /^(#\/|https?:\/\/)/i.test(u); }
+function safeChatRole(role) { return role === "user" ? "user" : "assistant"; }
+function cleanChatHistory(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter(m => m && typeof m === "object" && !Array.isArray(m)).map(m => { m.role = safeChatRole(m.role); return m; });
+}
+let chat = cleanChatHistory(store("chat"));
 let aiInfo = null;
 let chatAbort = null;
 // Jiv lives in a dock at the bottom of every page; the Jiv page re-parents the same element.
@@ -1620,7 +1629,7 @@ function drawChat() {
   box.scrollTop = box.scrollHeight;
 }
 function msgEl(m, i) {
-  const el = h(`<div class="msg ${m.role}"><div class="bubble">${m.role === "user" ? esc(m.content).replace(/\n/g, "<br>") : md(m.content) || (m.error ? "" : `<span class="spin"></span>`)}</div></div>`);
+  const el = h(`<div class="msg ${safeChatRole(m.role)}"><div class="bubble">${safeChatRole(m.role) === "user" ? esc(m.content).replace(/\n/g, "<br>") : md(m.content) || (m.error ? "" : `<span class="spin"></span>`)}</div></div>`);
   if (m.error) el.firstElementChild.appendChild(h(`<div class="alert bad small">${esc(m.error)}</div>`));
   (m.actions || []).forEach((a, k) => el.appendChild(actionCard(a, i, k)));
   if (m.role === "assistant" && m.meta) el.appendChild(h(`<div class="small muted">${esc(m.meta)}${i === chat.length - 1 && !chatAbort ? ` &middot; <a href="#" class="regen">Regenerate</a>` : ""}</div>`));

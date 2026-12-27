@@ -280,6 +280,9 @@ func commitPollTick(ctx context.Context, now time.Time) []string {
 			continue
 		}
 		if !deployReady() {
+			_ = ensureSSHConnected() // saved key only; waits below if still disconnected
+		}
+		if !deployReady() {
 			saveHousekeeping("Git connection status", func(c *Config) error {
 				if st := findSite(c, slug); st != nil && st.Git != nil {
 					st.Git.LastError = "New commit " + short(sha) + " found; waiting for the server connection to deploy it."
@@ -534,8 +537,8 @@ func registerImportRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		if !sshS.connected() {
-			writeErr(w, errNotConnected)
+		if err := ensureSSHConnected(); err != nil {
+			writeErr(w, err)
 			return
 		}
 		ws := s.FR.WS
@@ -651,8 +654,8 @@ func registerImportRoutes(mux *http.ServeMux) {
 			writeErr(w, errors.New("this site is not linked to a repository"))
 			return
 		}
-		if !sshS.connected() {
-			writeErr(w, errNotConnected)
+		if err := ensureSSHConnected(); err != nil {
+			writeErr(w, err)
 			return
 		}
 		if req.AllowBuild {
