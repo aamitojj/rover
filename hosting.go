@@ -393,7 +393,7 @@ func startDOOAuth(ctx context.Context, nickname string) (*oauthFlow, string, err
 			fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Rover</title><body style="font:16px system-ui;padding:40px"><h2>%s</h2><p>You can close this tab and go back to Rover.</p></body>`, msg)
 			go func() { time.Sleep(time.Second); _ = srv.Close() }()
 		}
-		if q.Get("state") != f.State {
+		if !secretEqual(q.Get("state"), f.State) {
 			finish("Sign-in could not be checked.", errors.New("the sign-in reply did not match; try again"))
 			return
 		}

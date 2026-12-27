@@ -351,25 +351,56 @@ var (
 	reIPv4    = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
 	reIPv6    = regexp.MustCompile(`\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b`)
 	reSecrets = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\b(bearer|token|password|passwd|secret|api[_-]?key|authorization)\b(["']?\s*[:=]\s*["']?|\s+)[^\s"',;]{4,}`),
-		regexp.MustCompile(`\b(sk|pk|rk|xai|gsk|ghp|gho|ghs|github_pat|glpat|nfp|sbp|sk-ant|sk-or)[-_][A-Za-z0-9_\-]{12,}`),
+		regexp.MustCompile(`\b(sk|pk|rk|xai|gsk|ghp|gho|ghu|ghs|ghr|github_pat|glpat|nfp|sbp|sk-ant|sk-or)[-_][A-Za-z0-9_\-]{12,}`),
 		regexp.MustCompile(`\bAIza[0-9A-Za-z_\-]{30,}`),
-		regexp.MustCompile(`\b\d+\|[A-Za-z0-9]{30,}\b`), // Laravel Sanctum (Coolify) tokens
-		regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`),
+		regexp.MustCompile(`\bya29\.[A-Za-z0-9_\-\.]{10,}`),                                                  // Google OAuth access token
+		regexp.MustCompile(`\b1//[A-Za-z0-9_\-]{10,}`),                                                       // Google OAuth refresh token
+		regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`),                                                    // AWS access key ID
+		regexp.MustCompile(`(?i)\bGOC?SPX[A-Z0-9]{10,}`),                                                     // Google OAuth client secret / refresh-like
+		regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9\-]{10,}`),                                                // Slack
+		regexp.MustCompile(`\b\d+\|[A-Za-z0-9]{30,}\b`),                                                      // Laravel Sanctum (Coolify) tokens
+		regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)`), // also an unterminated block
 		regexp.MustCompile(`\b[A-Fa-f0-9]{40,}\b`),
 	}
-	reSslipIP = regexp.MustCompile(`\.(\d{1,3}(?:[.-]\d{1,3}){3})\.(sslip|nip)\.io`)
+	// Labelled secrets: "password=x", "api_key: x", "Authorization: Bearer x",
+	// "Bearer x", "Basic x". Group 1 is the label, group 2 the separator,
+	// group 3 an optional auth scheme kept in the output, group 4 the value.
+	reLabelledSecret = regexp.MustCompile(`(?i)\b(authorization|proxy-authorization|bearer|basic|token|password|passwd|pwd|passphrase|secret|api[_-]?key|access[_-]?key|client[_-]?secret|aws[_-]?secret[_-]?access[_-]?key)\b(["']?\s*[:=]\s*["']?|\s+)(?:(bearer|basic|token)\s+)?("[^"\s]*"|'[^'\s]*'|[^\s"',;]+)`)
+	reSslipIP        = regexp.MustCompile(`\.(\d{1,3}(?:[.-]\d{1,3}){3})\.(sslip|nip)\.io`)
 )
 
 // redact removes secrets always and IP addresses when ips is true.
 func redact(s string, ips bool) string {
-	for _, re := range reSecrets {
-		s = re.ReplaceAllStringFunc(s, func(m string) string {
-			if sm := reSecrets[0].FindStringSubmatch(m); sm != nil {
-				return sm[1] + sm[2] + "[hidden]"
+	s = reLabelledSecret.ReplaceAllStringFunc(s, func(m string) string {
+		g := reLabelledSecret.FindStringSubmatch(m)
+		label, sep, scheme, val := g[1], g[2], g[3], g[4]
+		if val == "[hidden]" {
+			return m
+		}
+		spaceSeparated := !strings.ContainsAny(sep, ":=")
+		if spaceSeparated && scheme == "" {
+			switch strings.ToLower(label) {
+			case "bearer", "basic":
+				// "Bearer <token>": the value is the token.
+			default:
+				// "password reset", "token expired": ordinary words after a
+				// label are left alone unless the value looks like a secret.
+				if !looksLikeSecretValue(val) {
+					return m
+				}
 			}
-			return "[hidden]"
-		})
+		}
+		if len(strings.Trim(val, `"'`)) < 4 && scheme == "" {
+			return m
+		}
+		out := label + sep
+		if scheme != "" {
+			out += scheme + " "
+		}
+		return out + "[hidden]"
+	})
+	for _, re := range reSecrets {
+		s = re.ReplaceAllString(s, "[hidden]")
 	}
 	if ips {
 		s = reSslipIP.ReplaceAllString(s, ".[server-ip].$2.io")
@@ -377,6 +408,15 @@ func redact(s string, ips bool) string {
 		s = reIPv6.ReplaceAllString(s, "[ip]")
 	}
 	return s
+}
+
+// looksLikeSecretValue: at least 8 characters with a digit, or at least 20 characters.
+func looksLikeSecretValue(v string) bool {
+	v = strings.Trim(v, `"'`)
+	if len(v) >= 20 {
+		return true
+	}
+	return len(v) >= 8 && strings.ContainsAny(v, "0123456789")
 }
 
 // appContext summarises Rover's state for the model. It never includes

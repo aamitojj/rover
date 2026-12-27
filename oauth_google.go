@@ -131,7 +131,7 @@ func apiGoogleStart(w http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Cache-Control", "no-store")
 		rw.Header().Set("Referrer-Policy", "no-referrer")
 		q := req.URL.Query()
-		if q.Get("state") != f.State {
+		if !secretEqual(q.Get("state"), f.State) {
 			http.Error(rw, "state mismatch", 400)
 			return
 		}

@@ -262,6 +262,9 @@ func loadConfig() error {
 			log.Printf("copied settings from %s to %s", old, filepath.Dir(p))
 		}
 	}
+	if st, err := os.Stat(filepath.Dir(p)); err == nil && st.IsDir() {
+		secureConfigDir(filepath.Dir(p))
+	}
 	b, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -302,6 +305,7 @@ func saveConfigLocked() error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
+	secureConfigDir(filepath.Dir(p))
 	syncActiveServer(cfg)
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {

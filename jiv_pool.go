@@ -95,7 +95,7 @@ func registerJivPoolRoutes(mux *http.ServeMux) {
 				return errors.New("maximum eight additional profiles")
 			}
 			for k, cn := range c.AIConns {
-				if cn != nil && (k == "openrouter" || strings.HasPrefix(k, jivPoolPrefix)) && secret(cn.Key) == req.Key {
+				if cn != nil && (k == "openrouter" || strings.HasPrefix(k, jivPoolPrefix)) && secretEqual(secret(cn.Key), req.Key) {
 					return errors.New("this API key is already connected")
 				}
 			}
