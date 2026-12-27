@@ -38,7 +38,8 @@ func dialSSHBounded(addr string, conf *ssh.ClientConfig) (*ssh.Client, error) {
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+	// OS-level TCP keepalives help stop NAT/routers from dropping an idle SSH connection.
+	conn, err := (&net.Dialer{Timeout: timeout, KeepAlive: 15 * time.Second}).Dial("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -265,9 +266,44 @@ func connectSSHLocked(password, passphrase string) (fingerprint string, firstTim
 	return fingerprint, firstTime, nil
 }
 
+// Heartbeat settings (OpenSSH ServerAliveInterval / ServerAliveCountMax style).
+// Tests shorten the durations and restore them afterwards.
+var (
+	sshHeartbeatInterval  = 15 * time.Second
+	sshHeartbeatTimeout   = 12 * time.Second
+	sshHeartbeatMaxMisses = 3
+)
+
 func keepAliveOn(st *sshState, c *ssh.Client) {
-	t := time.NewTicker(15 * time.Second)
+	keepAliveLoop(st, c, sshHeartbeatInterval, sshHeartbeatTimeout, sshHeartbeatMaxMisses)
+}
+
+// keepAliveLoop sends "keepalive@openssh.com" every interval. A heartbeat that
+// gets no answer within timeout counts as one miss; the connection is dropped
+// only after maxMisses misses in a row, and any answer resets the count. A hard
+// transport error (EOF, connection closed, ...) means the socket is already
+// dead, so the connection is dropped at once.
+//
+// At most one heartbeat is outstanding: while an unanswered one is still
+// pending, later ticks only count misses, so a stalled server cannot pile up
+// goroutines. Each pending SendRequest has a buffered result channel, so its
+// goroutine never blocks, and invalidate closes the client, which unblocks it.
+func keepAliveLoop(st *sshState, c *ssh.Client, interval, timeout time.Duration, maxMisses int) {
+	if maxMisses < 1 {
+		maxMisses = 1
+	}
+	t := time.NewTicker(interval)
 	defer t.Stop()
+	misses := 0
+	var pending chan error // result of an unanswered heartbeat, if any
+	timedOut := func() bool {
+		misses++
+		if misses < maxMisses {
+			return false
+		}
+		st.invalidate(c, fmt.Errorf("SSH heartbeat timed out %d times in a row; the network or server stopped responding", misses))
+		return true
+	}
 	for range t.C {
 		st.mu.Lock()
 		current := st.client == c
@@ -275,12 +311,28 @@ func keepAliveOn(st *sshState, c *ssh.Client) {
 		if !current {
 			return
 		}
+		if pending != nil {
+			select {
+			case err := <-pending:
+				pending = nil
+				if err != nil {
+					st.invalidate(c, fmt.Errorf("SSH heartbeat failed: %w", err))
+					return
+				}
+				misses = 0 // late answer: the connection is alive
+			default:
+				if timedOut() {
+					return
+				}
+				continue
+			}
+		}
 		done := make(chan error, 1)
 		go func() {
 			_, _, err := c.SendRequest("keepalive@openssh.com", true, nil)
 			done <- err
 		}()
-		timer := time.NewTimer(12 * time.Second)
+		timer := time.NewTimer(timeout)
 		select {
 		case err := <-done:
 			timer.Stop()
@@ -288,9 +340,12 @@ func keepAliveOn(st *sshState, c *ssh.Client) {
 				st.invalidate(c, fmt.Errorf("SSH heartbeat failed: %w", err))
 				return
 			}
+			misses = 0
 		case <-timer.C:
-			st.invalidate(c, errors.New("SSH heartbeat timed out; the network or server stopped responding"))
-			return
+			pending = done
+			if timedOut() {
+				return
+			}
 		}
 	}
 }
