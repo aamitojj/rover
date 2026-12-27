@@ -98,6 +98,7 @@ func backgroundTick(ctx context.Context, now time.Time) {
 		}
 	}()
 	expireStaged()
+	analyticsRetentionTick(now) // runs even when background checks are off
 	c := snapshotConfig()
 	if !backgroundOn(&c) {
 		return

@@ -76,6 +76,10 @@ The server's identity is different from the one Rover saved. This happens after 
 
 Rover reconnects by itself when the connection drops, if its SSH key is installed on the server. If it cannot reconnect, connect again from the app.
 
+## Crash reports
+
+If Rover crashes, it saves a crash report in `%APPDATA%\Rover\crashes` (the last 10 are kept). Nothing is sent automatically. On the next start, Rover shows a notice with **Report on GitHub**, which opens a new issue with the redacted report filled in for you to review and submit, and **Dismiss**. Please check the report for anything private before you submit it, because GitHub issues are public.
+
 ## Privacy and security
 
 - [Privacy policy](../PRIVACY.md)

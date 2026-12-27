@@ -66,6 +66,7 @@ func newJob(kind string, fn func(j *Job) error) *Job {
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
+				recordPanic("job "+j.Kind, r)
 				j.finish(fmt.Errorf("internal error: %v", r))
 			}
 		}()

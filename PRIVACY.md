@@ -99,6 +99,12 @@ If you enable contact forms, messages visitors send (name, email, subject and me
 
 None of this data is sent to the developer.
 
+## Crash reports
+
+If Rover crashes, it saves a crash report on your PC in `%APPDATA%\Rover\crashes`. A report contains the Rover version, the operating system and architecture, the time, where the crash happened, the error and the technical stack trace. Secrets and IP addresses are removed from the report. Rover keeps the last 10 reports.
+
+**Nothing is sent automatically.** The next time Rover starts, it shows a small notice if there is a new crash report. You can choose **Report on GitHub**, which opens a new GitHub issue with the report filled in, in your browser. You can review and edit it before you submit it, and it is only sent if you submit it. GitHub issues are public. Or choose **Dismiss**. Dismissed reports stay in the `crashes` folder until they are replaced by newer ones, and you can delete that folder at any time.
+
 ## Telemetry
 
 Rover has no telemetry, crash reporting or usage tracking that reports to the developer. The only automatic network request Rover makes on its own is the update check to GitHub described above.

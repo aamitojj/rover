@@ -36,6 +36,7 @@ var (
 )
 
 func main() {
+	defer recoverMain()
 	port := flag.Int("port", 8787, "local port for the UI (0 = random)")
 	noBrowser := flag.Bool("no-browser", false, "browser mode: do not open the browser automatically")
 	printToken := flag.Bool("print-url", true, "print the UI address with its session key")
@@ -65,6 +66,7 @@ func main() {
 	}
 	initTaskHistory()
 	initPlanStore()
+	analyticsRetentionTick(time.Now())
 	if welcomeRename {
 		notify("info", "", "Dilreet is now called Rover. Your projects, settings and servers came along; nothing changes on your servers.")
 	}
@@ -85,7 +87,7 @@ func main() {
 		}
 	}
 	listenAddr = ln.Addr().String()
-	httpServer = &http.Server{Handler: routes(), ReadHeaderTimeout: 20 * time.Second}
+	httpServer = &http.Server{Handler: crashMiddleware(routes()), ReadHeaderTimeout: 20 * time.Second}
 	uiURL = fmt.Sprintf("http://%s/?k=%s", listenAddr, sessionToken)
 
 	// Decide between the native window and the browser fallback.
@@ -305,6 +307,7 @@ func routes() http.Handler {
 	registerIntegRoutes(mux)
 	registerNginxDirectRoutes(mux)
 	registerAnalyticsRoutes(mux)
+	registerCrashRoutes(mux)
 	registerMonitor09Routes(mux)
 	registerSyncRoutes(mux)
 	registerGoogleAuthRoutes(mux)

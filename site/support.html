@@ -72,6 +72,8 @@
 <ul><li>Check that the server is running and reachable, and that port 22 is open.</li><li>Check the IP address, SSH user and port in Settings.</li><li>If you use your own SSH key, check the key file still exists. PuTTY <code>.ppk</code> keys must be converted with PuTTYgen.</li><li>If the SSH user is not <code>root</code>, the user needs <code>sudo</code> rights.</li></ul>
 <h4 id="rover-says-it-is-reconnecting">Rover says it is reconnecting</h4>
 <p>Rover reconnects by itself when the connection drops, if its SSH key is installed on the server. If it cannot reconnect, connect again from the app.</p>
+<h3 id="crash-reports">Crash reports</h3>
+<p>If Rover crashes, it saves a crash report in <code>%APPDATA%\Rover\crashes</code> (the last 10 are kept). Nothing is sent automatically. On the next start, Rover shows a notice with <strong>Report on GitHub</strong>, which opens a new issue with the redacted report filled in for you to review and submit, and <strong>Dismiss</strong>. Please check the report for anything private before you submit it, because GitHub issues are public.</p>
 <h3 id="privacy-and-security">Privacy and security</h3>
 <ul><li><a href="privacy.html">Privacy policy</a></li><li><a href="terms.html">Terms of use</a></li><li><a href="https://github.com/aamitojj/rover/blob/main/SECURITY.md">Security policy</a></li></ul>
 </main>
