@@ -301,6 +301,10 @@ func apiConnectIntegration(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	if err := checkIntegrationHostFields(req.Provider, cr); err != nil {
+		writeErr(w, err)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	info, err := testIntegration(ctx, req.Provider, cr)
@@ -385,6 +389,10 @@ func apiEditIntegration(w http.ResponseWriter, r *http.Request) {
 	if len(req.Cred) > 0 {
 		cr, err := validateIntegCred(p, req.Cred)
 		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if err := checkIntegrationHostFields(a.Provider, cr); err != nil {
 			writeErr(w, err)
 			return
 		}

@@ -168,6 +168,9 @@ func pushSync(ctx context.Context, c *Config, body []byte) error {
 		if ref == "" || role == "" {
 			return errors.New("the Supabase account needs a project ref and service role key to store sync documents (they stay on this PC, encrypted)")
 		}
+		if err := checkSupabaseRef(ref); err != nil {
+			return err
+		}
 		url := "https://" + ref + ".supabase.co/rest/v1/rover_projects"
 		// Upsert a single metadata row per device into a user-owned table is
 		// documented in cloud/schema.sql; here we POST to rover_sync if present

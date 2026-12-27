@@ -42,8 +42,15 @@ func uploadBackupCloud(ctx context.Context, c *Config, localPath string) error {
 			key += "/"
 		}
 		key += name
-		region := firstNonEmpty(cr["region"], "us-east-1")
-		endpoint := "https://" + b.Bucket + ".s3." + region + ".amazonaws.com/" + url.PathEscape(strings.TrimPrefix(key, "/"))
+		region := strings.TrimSpace(firstNonEmpty(cr["region"], "us-east-1"))
+		bucket := strings.TrimSpace(b.Bucket)
+		if err := checkS3Bucket(bucket); err != nil {
+			return err
+		}
+		if err := checkCloudRegion(region); err != nil {
+			return err
+		}
+		endpoint := "https://" + bucket + ".s3." + region + ".amazonaws.com/" + url.PathEscape(strings.TrimPrefix(key, "/"))
 		// For path-style / custom S3, a future field can override. Official virtual-hosted is the default.
 		u, err := url.Parse(endpoint)
 		if err != nil {
@@ -64,6 +71,10 @@ func uploadBackupCloud(ctx context.Context, c *Config, localPath string) error {
 		ref, role, bucket := cr["project_ref"], cr["service_role"], firstNonEmpty(b.Bucket, "backups")
 		if ref == "" || role == "" {
 			return fmt.Errorf("the Supabase account needs a project ref and service role key")
+		}
+		ref = strings.TrimSpace(ref)
+		if err := checkSupabaseRef(ref); err != nil {
+			return err
 		}
 		u := "https://" + ref + ".supabase.co/storage/v1/object/" + url.PathEscape(bucket) + "/" + url.PathEscape(name)
 		req, _ := http.NewRequestWithContext(ctx, "POST", u, bytes.NewReader(raw))
