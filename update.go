@@ -362,6 +362,9 @@ func ghGet(ctx context.Context, path string, v any) error {
 // /releases/latest (GitHub never returns drafts or pre-releases there); beta
 // looks at the recent releases including pre-releases.
 func fetchRelease(ctx context.Context, repo, channel string) (*ghRelease, error) {
+	if updateChecksDisabled() {
+		return nil, errUpdateChecksOff
+	}
 	if channel == "beta" {
 		var list []ghRelease
 		if err := ghGet(ctx, "/repos/"+repo+"/releases?per_page=20", &list); err != nil {
@@ -465,9 +468,21 @@ func infoFromRelease(r *ghRelease, u UpdateSettings, goos string, installed bool
 	return in
 }
 
+var errUpdateChecksOff = errors.New("update checks are switched off on this computer (ROVER_NO_UPDATE_CHECK)")
+
+// updateChecksDisabled reports whether ROVER_NO_UPDATE_CHECK (or an older
+// prefix) is set. No request to GitHub is made while it is set.
+func updateChecksDisabled() bool {
+	v := strings.TrimSpace(envOr("NO_UPDATE_CHECK"))
+	return v != "" && v != "0" && !strings.EqualFold(v, "false")
+}
+
 // checkForUpdate asks GitHub and caches the answer. It never returns an
 // error: problems are reported in the info (Offline / Error).
 func checkForUpdate(ctx context.Context) *UpdateInfo {
+	if updateChecksDisabled() {
+		return &UpdateInfo{Current: Version, Checked: time.Now().UTC().Format(time.RFC3339), Error: "Update checks are switched off on this computer (ROVER_NO_UPDATE_CHECK)."}
+	}
 	c := snapshotConfig()
 	u := updateSettings(&c)
 	now := time.Now()
@@ -708,7 +723,15 @@ func updateJob(want string) func(j *Job) error {
 			}
 			path = filepath.Join(dir, "Rover-Setup-"+safeVer(r.version())+".exe")
 		} else {
-			path = exe + ".new"
+			// A private folder with a random name next to the program (same
+			// volume, so the swap can rename it), instead of the predictable
+			// rover.exe.new path.
+			cleanupStalePortableDirs(filepath.Dir(exe))
+			dir, err = os.MkdirTemp(filepath.Dir(exe), portableDirPrefix)
+			if err != nil {
+				return fmt.Errorf("cannot create a folder for the download: %w", err)
+			}
+			path = filepath.Join(dir, "rover.new")
 		}
 		want, err := downloadVerified(ctx, j, r, a, path)
 		if err != nil {
@@ -718,18 +741,20 @@ func updateJob(want string) func(j *Job) error {
 			return err
 		}
 		j.SetProgress(90, "Installing")
-		if kind == "installer" {
-			if afterDownloadHook != nil {
-				afterDownloadHook(path)
-			}
-			// Check the file again right before it is launched.
-			if err := recheckInstaller(path, want); err != nil {
-				_ = os.RemoveAll(dir)
-				return err
-			}
+		if afterDownloadHook != nil {
+			afterDownloadHook(path)
+		}
+		// Check the file again right before it is launched or swapped in.
+		if err := recheckInstaller(path, want); err != nil {
+			_ = os.RemoveAll(dir)
+			return err
 		}
 		if installHook != nil {
-			return installHook(kind, path)
+			err := installHook(kind, path)
+			if dir != "" {
+				_ = os.RemoveAll(dir)
+			}
+			return err
 		}
 		if kind == "installer" {
 			if err := runInstaller(j, path, r.version()); err != nil {
@@ -738,7 +763,10 @@ func updateJob(want string) func(j *Job) error {
 			}
 			return nil
 		}
-		return swapExe(j, exe, path, r.version())
+		err = swapExe(j, exe, path, r.version())
+		// swapExe moves the file out of the folder, or removes it on failure.
+		_ = os.Remove(dir)
+		return err
 	}
 }
 
@@ -782,6 +810,26 @@ func cleanupStaleInstallerDirs() {
 		}
 		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
 			_ = os.RemoveAll(filepath.Join(tmp, e.Name()))
+		}
+	}
+}
+
+const portableDirPrefix = ".rover-update-"
+
+// cleanupStalePortableDirs removes portable download folders left next to the
+// program by earlier runs. Only folders older than a day are removed.
+func cleanupStalePortableDirs(parent string) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), portableDirPrefix) {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+			_ = os.RemoveAll(filepath.Join(parent, e.Name()))
 		}
 	}
 }

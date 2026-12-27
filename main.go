@@ -218,16 +218,43 @@ func readJSON(r *http.Request, v any) error {
 	return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(v)
 }
 
+// loopbackHostOK accepts only "localhost" or "127.0.0.1", optionally with a
+// numeric port. When the port is given and Rover knows its listening port, the
+// two must match. net.SplitHostPort alone accepts a non-numeric port, so
+// "localhost:evil" would otherwise pass.
+func loopbackHostOK(hostport string) bool {
+	host, port := hostport, ""
+	if strings.Contains(hostport, ":") {
+		h, p, err := net.SplitHostPort(hostport)
+		if err != nil {
+			return false
+		}
+		host, port = h, p
+		if port == "" {
+			return false
+		}
+		for _, c := range port {
+			if c < '0' || c > '9' {
+				return false
+			}
+		}
+		if _, lport, err := net.SplitHostPort(listenAddr); err == nil && lport != "" {
+			n1, e1 := strconv.Atoi(port)
+			n2, e2 := strconv.Atoi(lport)
+			if e1 != nil || e2 != nil || n1 != n2 {
+				return false
+			}
+		}
+	}
+	return host == "127.0.0.1" || host == "localhost"
+}
+
 // guard protects the API: only loopback Host headers (stops DNS rebinding),
 // a per-run session cookie (SameSite=Strict) and a custom header on writes
 // (stops cross-site requests from other web pages).
 func guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.Host
-		if h, _, err := net.SplitHostPort(r.Host); err == nil {
-			host = h
-		}
-		if host != "127.0.0.1" && host != "localhost" {
+		if !loopbackHostOK(r.Host) {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}

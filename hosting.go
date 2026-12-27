@@ -376,6 +376,8 @@ func startDOOAuth(ctx context.Context, nickname string) (*oauthFlow, string, err
 	oauthFlows[f.ID] = f
 	oauthMu.Unlock()
 	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second}
+	var callbackMu sync.Mutex
+	used := false
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/callback" {
 			http.NotFound(w, r)
@@ -393,10 +395,21 @@ func startDOOAuth(ctx context.Context, nickname string) (*oauthFlow, string, err
 			fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Rover</title><body style="font:16px system-ui;padding:40px"><h2>%s</h2><p>You can close this tab and go back to Rover.</p></body>`, msg)
 			go func() { time.Sleep(time.Second); _ = srv.Close() }()
 		}
+		// A wrong or missing state is refused, but the real sign-in stays
+		// open: another page must not be able to cancel it.
 		if !secretEqual(q.Get("state"), f.State) {
-			finish("Sign-in could not be checked.", errors.New("the sign-in reply did not match; try again"))
+			http.Error(w, "state mismatch", http.StatusBadRequest)
 			return
 		}
+		// The callback works once. A replay before the listener closes is refused.
+		callbackMu.Lock()
+		if used {
+			callbackMu.Unlock()
+			http.Error(w, "sign-in callback already used", http.StatusConflict)
+			return
+		}
+		used = true
+		callbackMu.Unlock()
 		if e := q.Get("error"); e != "" {
 			finish("Sign-in was cancelled.", errors.New("DigitalOcean: "+firstNonEmpty(q.Get("error_description"), e)))
 			return
