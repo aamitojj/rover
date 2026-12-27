@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -205,11 +206,38 @@ func fireAlert(a *AlertSettings, level, site, text string) {
 
 var smtpSend = sendSMTPAlert
 
+// webhookHTTP does not follow redirects, so a webhook cannot be bounced to
+// another address after the URL was checked.
+var webhookHTTP = &http.Client{Timeout: 15 * time.Second, CheckRedirect: noRedirect}
+
 var webhookDo = func(req *http.Request) (*http.Response, error) {
-	return http.DefaultClient.Do(req)
+	return webhookHTTP.Do(req)
+}
+
+// checkWebhookURL allows https URLs, and plain http only to this PC
+// (localhost, 127.0.0.1 or ::1). User names or passwords in the URL are refused.
+func checkWebhookURL(raw string) error {
+	bad := fmt.Errorf("webhook URL must be https (or http to localhost, 127.0.0.1 or [::1] on this PC)")
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" {
+		return bad
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return nil
+	case "http":
+		switch strings.ToLower(u.Hostname()) {
+		case "localhost", "127.0.0.1", "::1":
+			return nil
+		}
+	}
+	return bad
 }
 
 func postWebhook(raw string, body map[string]any) {
+	if err := checkWebhookURL(raw); err != nil {
+		return // stored before the stricter check, or edited by hand
+	}
 	b, _ := json.Marshal(body)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -276,9 +304,11 @@ func apiSaveAlerts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if req.Webhook != "" && !strings.HasPrefix(req.Webhook, "https://") && !strings.HasPrefix(req.Webhook, "http://127.0.0.1") && !strings.HasPrefix(req.Webhook, "http://localhost") {
-		writeErr(w, fmt.Errorf("webhook URL must be https (or a local http address)"))
-		return
+	if req.Webhook != "" {
+		if err := checkWebhookURL(req.Webhook); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 	if err := withConfig(func(c *Config) error {
 		if err := mergeAlertSecrets(c.Alerts, &req); err != nil {

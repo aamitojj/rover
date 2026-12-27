@@ -81,7 +81,7 @@ func uploadBackupCloud(ctx context.Context, c *Config, localPath string) error {
 		req.Header.Set("apikey", role)
 		req.Header.Set("Authorization", "Bearer "+role)
 		req.Header.Set("Content-Type", "application/zip")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := credentialHTTP.Do(req)
 		if err != nil {
 			return err
 		}
@@ -108,7 +108,7 @@ func s3Put(ctx context.Context, ak, sk, region string, u *url.URL, body []byte, 
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := credentialHTTP.Do(req)
 	if err != nil {
 		return err
 	}

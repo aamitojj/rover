@@ -185,7 +185,7 @@ func providerErrorText(b []byte) string {
 	return ""
 }
 
-var aiHTTP = &http.Client{Transport: &http.Transport{
+var aiHTTP = &http.Client{CheckRedirect: aiRedirect, Transport: &http.Transport{
 	Proxy:                 http.ProxyFromEnvironment,
 	DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
 	TLSHandshakeTimeout:   10 * time.Second,

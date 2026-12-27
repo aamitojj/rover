@@ -419,7 +419,7 @@ var brainJSON = func(ctx context.Context, system, user string, schema map[string
 	req, _ := http.NewRequestWithContext(ctx, "POST", strings.TrimSuffix(strings.TrimRight(base, "/"), "/v1")+"/v1/chat/completions", strings.NewReader(string(bs)))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+key)
-	resp, err := (&http.Client{Timeout: 4 * time.Minute}).Do(req)
+	resp, err := (&http.Client{Timeout: 4 * time.Minute, CheckRedirect: aiRedirect}).Do(req)
 	if err != nil {
 		return "", err
 	}

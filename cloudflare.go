@@ -34,7 +34,7 @@ type cfClient struct {
 }
 
 func newCF(token string) *cfClient {
-	return &cfClient{token: strings.TrimSpace(token), http: &http.Client{Timeout: 20 * time.Second}}
+	return &cfClient{token: strings.TrimSpace(token), http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: sameOriginRedirect}}
 }
 
 type cfEnvelope struct {

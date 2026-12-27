@@ -153,7 +153,7 @@ func apiSyncNow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "bytes": len(b), "projects": len(payload.Projects)})
 }
 
-var syncDo = func(req *http.Request) (*http.Response, error) { return http.DefaultClient.Do(req) }
+var syncDo = func(req *http.Request) (*http.Response, error) { return credentialHTTP.Do(req) }
 
 func pushSync(ctx context.Context, c *Config, body []byte) error {
 	a := findIntegration(c, c.CloudSync.IntegrationID)

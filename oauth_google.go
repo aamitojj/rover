@@ -235,7 +235,7 @@ type googleTok struct {
 func googleTokenRequest(ctx context.Context, form url.Values) (*googleTok, error) {
 	req, _ := http.NewRequestWithContext(ctx, "POST", googleTokenBase, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := credentialHTTP.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +253,7 @@ func googleTokenRequest(ctx context.Context, form url.Values) (*googleTok, error
 func googleUser(ctx context.Context, access string) (*GoogleAccount, error) {
 	req, _ := http.NewRequestWithContext(ctx, "GET", googleUserInfo, nil)
 	req.Header.Set("Authorization", "Bearer "+access)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := credentialHTTP.Do(req)
 	if err != nil {
 		return nil, err
 	}
