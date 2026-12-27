@@ -6,22 +6,24 @@ import (
 )
 
 func TestRedactHidesLabelledTokens(t *testing.T) {
-	cases := map[string]string{
-		"Authorization: Bearer abcdef123456":                             "abcdef123456",
-		"authorization: bearer abcdef123456":                             "abcdef123456",
-		"Authorization: Basic dXNlcjpwYXNzd29yZA==":                      "dXNlcjpwYXNzd29yZA==",
-		"Bearer abcdef123456":                                            "abcdef123456",
-		"token abcdef123456":                                             "abcdef123456",
-		"password=hunter2":                                               "hunter2",
-		"password: hunter2":                                              "hunter2",
-		`{"password": "hunter2"}`:                                        "hunter2",
-		"api_key=abcd1234":                                               "abcd1234",
-		"X-Api-Key: abcd1234":                                            "abcd1234",
-		"client_secret=GOCSPX-abcdefghijklmnop":                          "GOCSPX-abcdefghijklmnop",
-		"aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-		"passphrase hunter2secret":                                       "hunter2secret",
+	cases := []struct{ in, secret string }{
+		{"Authorization: Bearer abcdef123456", "abcdef123456"},
+		{"authorization: bearer abcdef123456", "abcdef123456"},
+		{"Authorization: Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA=="},
+		{"Bearer abcdef123456", "abcdef123456"},
+		{"token abcdef123456", "abcdef123456"},
+		{"password=hunter2", "hunter2"},
+		{"password: hunter2", "hunter2"},
+		{`{"password": "hunter2"}`, "hunter2"},
+		{"api_key=abcd1234", "abcd1234"},
+		{"X-Api-Key: abcd1234", "abcd1234"},
+		{"client_secret=GOCSPX-abcdefghijklmnop", "GOCSPX-abcdefghijklmnop"},
+		{"aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"},
+		{"passphrase hunter2secret", "hunter2secret"},
 	}
-	for in, secret := range cases {
+	for _, c := range cases {
+		in, secret := c.in, c.secret
+
 		out := redact(in, false)
 		if strings.Contains(out, secret) {
 			t.Errorf("%q: secret still visible in %q", in, out)
