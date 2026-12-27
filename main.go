@@ -505,6 +505,11 @@ func apiSaveServer(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.User) == "" {
 		req.User = "root"
 	}
+	req.User = strings.TrimSpace(req.User)
+	if err := checkSSHUser(req.User); err != nil {
+		writeErr(w, err)
+		return
+	}
 	req.KeyPath = strings.Trim(strings.TrimSpace(req.KeyPath), `"`)
 	if req.KeyPath != "" {
 		if _, err := os.Stat(req.KeyPath); err != nil {

@@ -188,6 +188,9 @@ func connectSSHLocked(password, passphrase string) (fingerprint string, firstTim
 	if c.ServerIP == "" || c.SSHUser == "" {
 		return "", false, errors.New("enter the server IP and SSH user first")
 	}
+	if err := checkSSHUser(c.SSHUser); err != nil {
+		return "", false, err
+	}
 	var auths []ssh.AuthMethod
 	if c.SSHKeyPath != "" {
 		keyBytes, err := os.ReadFile(c.SSHKeyPath)
