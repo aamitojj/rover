@@ -27,6 +27,9 @@ type sshState struct {
 	password  string // used for sudo when the SSH user is not root
 	lastError string
 	paused    bool
+	// recovering: the primary session dropped and an immediate saved-key
+	// recovery attempt is running (primary sshS only).
+	recovering bool
 }
 
 var sshS = &sshState{}
@@ -100,6 +103,7 @@ func (s *sshState) setDiagnostic(err error) {
 
 // Invalidate only the failed connection, never a newer replacement.
 func (s *sshState) invalidate(client *ssh.Client, err error) {
+	c := snapshotConfig() // before s.mu: never take cfgMu while holding s.mu
 	s.mu.Lock()
 	if s.client != client {
 		s.mu.Unlock()
@@ -108,8 +112,33 @@ func (s *sshState) invalidate(client *ssh.Client, err error) {
 	s.client = nil
 	s.password = ""
 	s.lastError = err.Error()
+	primary := s == sshS
+	if primary {
+		// Mark recovery before anyone can observe the drop, so the UI never
+		// flashes "Disconnected" for a session Rover can restore by itself.
+		s.recovering = !s.paused && c.ServerIP != "" && c.HostKey != "" && (c.ManagedKey != "" || c.SSHKeyPath != "")
+	}
 	s.mu.Unlock()
 	_ = client.Close()
+	if primary && s.isRecovering() {
+		go recoverDroppedSSH()
+	}
+}
+
+// recoverDroppedSSH makes one immediate saved-key attempt after the primary
+// session dropped, instead of waiting for the next background tick. It shares
+// autoReconnectBusy with the background loop and /api/overview.
+func recoverDroppedSSH() {
+	_, _ = runSavedReconnect(snapshotConfig())
+	sshS.mu.Lock()
+	sshS.recovering = false
+	sshS.mu.Unlock()
+}
+
+func (s *sshState) isRecovering() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.recovering
 }
 
 func (s *sshState) close() {
@@ -120,6 +149,7 @@ func (s *sshState) close() {
 	}
 	s.client = nil
 	s.password = ""
+	s.recovering = false
 }
 
 // connectSSH dials the server. Host key is pinned on first use (TOFU) and
@@ -255,6 +285,7 @@ func connectSSHLocked(password, passphrase string) (fingerprint string, firstTim
 	sshS.password = password
 	sshS.lastError = ""
 	sshS.paused = false
+	sshS.recovering = false
 	sshS.mu.Unlock()
 	go keepAliveOn(sshS, client)
 	if password == "" && c.SSHKeyPath == "" && c.ManagedKey != "" {
@@ -384,6 +415,9 @@ func autoReconnectPossible(c *Config) bool {
 func autoReconnectPending(c *Config) bool {
 	if sshS.connected() || !autoReconnectPossible(c) {
 		return false
+	}
+	if sshS.isRecovering() || autoReconnectBusy.Load() {
+		return true // a saved-key attempt is running right now
 	}
 	lastErr, _ := sshS.diagnostic()
 	return lastErr == ""
