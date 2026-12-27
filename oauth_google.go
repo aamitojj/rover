@@ -275,3 +275,99 @@ func pkceVerifier() string {
 	_, _ = rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
 }
+
+// ---------- automatic access-token refresh ----------
+
+// googleRefreshMu serialises refreshes so concurrent report requests do not
+// each spend the refresh token at the same time.
+var googleRefreshMu sync.Mutex
+
+const googleRefreshSkew = 2 * time.Minute
+
+var errGoogleSignInAgain = errors.New("Google sign-in expired or was revoked. Sign in with Google again (Settings > Sign in)")
+
+// googleAccountUsable: a Google sign-in exists that can supply an access token,
+// either a saved access token or a refresh token to get a new one.
+func googleAccountUsable(g *GoogleAccount) bool {
+	return g != nil && (g.AccessToken != "" || g.RefreshToken != "")
+}
+
+// googleTokenNeedsRefresh: no access token, or a recorded expiry within the skew window.
+// An unrecorded expiry is left alone; a 401 from Google triggers the refresh instead.
+func googleTokenNeedsRefresh(g *GoogleAccount, now time.Time) bool {
+	if g.AccessToken == "" {
+		return true
+	}
+	if g.Expiry == "" {
+		return false
+	}
+	exp, err := time.Parse(time.RFC3339, g.Expiry)
+	if err != nil {
+		return false
+	}
+	return !now.Add(googleRefreshSkew).Before(exp)
+}
+
+// freshGoogleAccessToken returns a usable access token for the signed-in Google
+// account, refreshing it first when it is missing or about to expire. stale is
+// the token a Google API just rejected with 401 ("" for a normal call): the
+// token is refreshed unless another request already replaced it.
+// Without a saved refresh token (for example a pasted access token) the saved
+// access token is returned unchanged.
+func freshGoogleAccessToken(ctx context.Context, stale string) (string, error) {
+	googleRefreshMu.Lock()
+	defer googleRefreshMu.Unlock()
+	c := snapshotConfig()
+	g := c.GoogleAccount
+	if g == nil {
+		return "", errors.New("not signed in with Google")
+	}
+	cur := secret(g.AccessToken)
+	refresh := secret(g.RefreshToken)
+	if refresh == "" || c.GoogleClientID == "" {
+		return cur, nil
+	}
+	if stale != "" {
+		if cur != "" && cur != stale {
+			return cur, nil // refreshed by another request meanwhile
+		}
+	} else if !googleTokenNeedsRefresh(g, time.Now()) {
+		return cur, nil
+	}
+	tok, err := googleTokenRequest(ctx, url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {refresh},
+		"client_id":     {c.GoogleClientID},
+	})
+	if err != nil {
+		if strings.Contains(err.Error(), "invalid_grant") {
+			return "", errGoogleSignInAgain
+		}
+		return "", fmt.Errorf("could not refresh the Google sign-in: %w", err)
+	}
+	access, err := protectString(tok.AccessToken)
+	if err != nil {
+		return "", errors.New("could not protect the refreshed Google token")
+	}
+	newRefresh := g.RefreshToken
+	if tok.RefreshToken != "" {
+		if newRefresh, err = protectString(tok.RefreshToken); err != nil {
+			return "", errors.New("could not protect the refreshed Google token")
+		}
+	}
+	expiresIn := tok.ExpiresIn
+	if expiresIn <= 0 {
+		expiresIn = 3600
+	}
+	expiry := time.Now().Add(time.Duration(expiresIn) * time.Second).UTC().Format(time.RFC3339)
+	if err := withConfig(func(cfg *Config) error {
+		if cfg.GoogleAccount == nil || cfg.GoogleAccount.Sub != g.Sub || cfg.GoogleClientID != c.GoogleClientID {
+			return errors.New("Google account changed during refresh")
+		}
+		cfg.GoogleAccount.AccessToken, cfg.GoogleAccount.RefreshToken, cfg.GoogleAccount.Expiry = access, newRefresh, expiry
+		return nil
+	}); err != nil {
+		return "", fmt.Errorf("Google token refreshed but could not be saved: %w", err)
+	}
+	return tok.AccessToken, nil
+}

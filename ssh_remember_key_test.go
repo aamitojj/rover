@@ -24,7 +24,9 @@ type fakeSSHServer struct {
 	mu          sync.Mutex
 	cmds        []string
 	failInstall bool
-	accepts     int    // TCP connections accepted
+	accepts     int // TCP connections accepted
+	slowClosed  int // slow commands whose channel the client closed
+	slowStarted int
 	allowedPub  []byte // marshaled public key allowed to log in (set by allowKey)
 }
 
@@ -130,6 +132,18 @@ func startFakeSSHOn(t *testing.T, host, password string) *fakeSSHServer {
 							f.cmds = append(f.cmds, p.Cmd)
 							fail := f.failInstall
 							f.mu.Unlock()
+							if strings.Contains(p.Cmd, "rover-slow-command") {
+								f.mu.Lock()
+								f.slowStarted++
+								f.mu.Unlock()
+								for r := range creqs { // ends when the client closes this channel
+									_ = r.Reply(false, nil)
+								}
+								f.mu.Lock()
+								f.slowClosed++
+								f.mu.Unlock()
+								return
+							}
 							if strings.Contains(p.Cmd, "HP_KEY_OK") && !fail {
 								_, _ = ch.Write([]byte("HP_KEY_OK\n"))
 							}

@@ -230,8 +230,8 @@ func registerMonitor09Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/monitor", apiMonitor)
 	mux.HandleFunc("POST /api/monitor/alerts", apiSaveAlerts)
 	mux.HandleFunc("POST /api/monitor/check", func(w http.ResponseWriter, r *http.Request) {
-		if !sshS.connected() {
-			writeErr(w, errNotConnected)
+		if err := ensureSSHConnected(); err != nil {
+			writeErr(w, err)
 			return
 		}
 		c := snapshotConfig()

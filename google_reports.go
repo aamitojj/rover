@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -107,12 +108,56 @@ func reportCreds(c *Config, a *Integration) map[string]string {
 	if a != nil {
 		cr = integCred(a)
 	}
-	if cr["access_token"] == "" && c != nil && c.GoogleAccount != nil {
-		if tok := secret(c.GoogleAccount.AccessToken); tok != "" {
+	if cr["access_token"] == "" && c != nil && googleAccountUsable(c.GoogleAccount) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		tok, err := freshGoogleAccessToken(ctx, "")
+		if err != nil {
+			cr[googleRefreshErrKey] = err.Error()
+		} else if tok != "" {
 			cr["access_token"] = tok
 		}
 	}
 	return cr
+}
+
+// googleRefreshErrKey carries a refresh failure inside the creds map so the
+// report shows why instead of a generic "no token" error. It is never sent.
+const googleRefreshErrKey = "_google_refresh_error"
+
+// googleReport runs a Google report call with the creds from reportCreds. When
+// the token came from the signed-in Google account and Google answers 401, it
+// refreshes the token once and retries once.
+func googleReport(ctx context.Context, c *Config, a *Integration, cr map[string]string, call func(map[string]string) (map[string]any, error)) (map[string]any, error) {
+	if msg := cr[googleRefreshErrKey]; msg != "" {
+		return nil, errors.New(msg)
+	}
+	raw, err := call(cr)
+	if err == nil || !googleUnauthorized(err) {
+		return raw, err
+	}
+	fromAccount := (a == nil || integCred(a)["access_token"] == "") && c != nil && c.GoogleAccount != nil && secret(c.GoogleAccount.RefreshToken) != ""
+	if !fromAccount {
+		return raw, err
+	}
+	tok, rerr := freshGoogleAccessToken(ctx, cr["access_token"])
+	if rerr != nil {
+		return nil, rerr
+	}
+	if tok == "" || tok == cr["access_token"] {
+		return raw, err
+	}
+	next := map[string]string{}
+	for k, v := range cr {
+		next[k] = v
+	}
+	next["access_token"] = tok
+	return call(next)
+}
+
+func googleUnauthorized(err error) bool {
+	var ae prov.APIError
+	return errors.As(err, &ae) && ae.Status == http.StatusUnauthorized
 }
 
 func reportNotConnected(kind string) map[string]any {
@@ -124,7 +169,7 @@ func reportNotConnected(kind string) map[string]any {
 
 func fetchGA4Report(ctx context.Context, tr *prov.Transport, c *Config, s *Site, start, end string) map[string]any {
 	a := integrationForReport(c, siteServiceID(s, "analytics", "ga4"), "ga4")
-	if a == nil && (c.GoogleAccount == nil || secret(c.GoogleAccount.AccessToken) == "") {
+	if a == nil && (!googleAccountUsable(c.GoogleAccount)) {
 		return reportNotConnected("Google Analytics")
 	}
 	cr := reportCreds(c, a)
@@ -132,7 +177,9 @@ func fetchGA4Report(ctx context.Context, tr *prov.Transport, c *Config, s *Site,
 	if prop == "" {
 		return map[string]any{"connected": true, "provider": "ga4", "error": "set a GA4 property ID on the account (properties/123456789)"}
 	}
-	raw, err := prov.GA4RunReport(ctx, tr, cr, prop, start, end)
+	raw, err := googleReport(ctx, c, a, cr, func(cr map[string]string) (map[string]any, error) {
+		return prov.GA4RunReport(ctx, tr, cr, prop, start, end)
+	})
 	if err != nil {
 		return map[string]any{"connected": true, "provider": "ga4", "property": prop, "error": err.Error()}
 	}
@@ -141,7 +188,7 @@ func fetchGA4Report(ctx context.Context, tr *prov.Transport, c *Config, s *Site,
 
 func fetchGSCReport(ctx context.Context, tr *prov.Transport, c *Config, s *Site, start, end string) map[string]any {
 	a := integrationForReport(c, siteServiceID(s, "seo", "search-console"), "search-console")
-	if a == nil && (c.GoogleAccount == nil || secret(c.GoogleAccount.AccessToken) == "") {
+	if a == nil && (!googleAccountUsable(c.GoogleAccount)) {
 		return reportNotConnected("Search Console")
 	}
 	cr := reportCreds(c, a)
@@ -152,7 +199,9 @@ func fetchGSCReport(ctx context.Context, tr *prov.Transport, c *Config, s *Site,
 	if siteURL == "" {
 		return map[string]any{"connected": true, "provider": "search-console", "error": "set a site URL on the Search Console account, or add a domain to this project"}
 	}
-	raw, err := prov.GSCQuery(ctx, tr, cr, siteURL, start, end)
+	raw, err := googleReport(ctx, c, a, cr, func(cr map[string]string) (map[string]any, error) {
+		return prov.GSCQuery(ctx, tr, cr, siteURL, start, end)
+	})
 	if err != nil {
 		return map[string]any{"connected": true, "provider": "search-console", "site": siteURL, "error": err.Error()}
 	}
@@ -161,7 +210,7 @@ func fetchGSCReport(ctx context.Context, tr *prov.Transport, c *Config, s *Site,
 
 func fetchAdSenseReport(ctx context.Context, tr *prov.Transport, c *Config, s *Site, start, end string) map[string]any {
 	a := integrationForReport(c, siteServiceID(s, "revenue", "adsense"), "adsense")
-	if a == nil && (c.GoogleAccount == nil || secret(c.GoogleAccount.AccessToken) == "") {
+	if a == nil && (!googleAccountUsable(c.GoogleAccount)) {
 		return reportNotConnected("AdSense")
 	}
 	cr := reportCreds(c, a)
@@ -169,7 +218,9 @@ func fetchAdSenseReport(ctx context.Context, tr *prov.Transport, c *Config, s *S
 	if account == "" {
 		return map[string]any{"connected": true, "provider": "adsense", "error": "set an AdSense account ID on the account (accounts/pub-…)"}
 	}
-	raw, err := prov.AdSenseReport(ctx, tr, cr, account, start, end)
+	raw, err := googleReport(ctx, c, a, cr, func(cr map[string]string) (map[string]any, error) {
+		return prov.AdSenseReport(ctx, tr, cr, account, start, end)
+	})
 	if err != nil {
 		return map[string]any{"connected": true, "provider": "adsense", "account": account, "error": err.Error()}
 	}

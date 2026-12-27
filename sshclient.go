@@ -27,6 +27,9 @@ type sshState struct {
 	password  string // used for sudo when the SSH user is not root
 	lastError string
 	paused    bool
+	// recovering: the primary session dropped and an immediate saved-key
+	// recovery attempt is running (primary sshS only).
+	recovering bool
 }
 
 var sshS = &sshState{}
@@ -38,7 +41,8 @@ func dialSSHBounded(addr string, conf *ssh.ClientConfig) (*ssh.Client, error) {
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+	// OS-level TCP keepalives help stop NAT/routers from dropping an idle SSH connection.
+	conn, err := (&net.Dialer{Timeout: timeout, KeepAlive: 15 * time.Second}).Dial("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +103,7 @@ func (s *sshState) setDiagnostic(err error) {
 
 // Invalidate only the failed connection, never a newer replacement.
 func (s *sshState) invalidate(client *ssh.Client, err error) {
+	c := snapshotConfig() // before s.mu: never take cfgMu while holding s.mu
 	s.mu.Lock()
 	if s.client != client {
 		s.mu.Unlock()
@@ -107,8 +112,33 @@ func (s *sshState) invalidate(client *ssh.Client, err error) {
 	s.client = nil
 	s.password = ""
 	s.lastError = err.Error()
+	primary := s == sshS
+	if primary {
+		// Mark recovery before anyone can observe the drop, so the UI never
+		// flashes "Disconnected" for a session Rover can restore by itself.
+		s.recovering = !s.paused && c.ServerIP != "" && c.HostKey != "" && (c.ManagedKey != "" || c.SSHKeyPath != "")
+	}
 	s.mu.Unlock()
 	_ = client.Close()
+	if primary && s.isRecovering() {
+		go recoverDroppedSSH()
+	}
+}
+
+// recoverDroppedSSH makes one immediate saved-key attempt after the primary
+// session dropped, instead of waiting for the next background tick. It shares
+// autoReconnectBusy with the background loop and /api/overview.
+func recoverDroppedSSH() {
+	_, _ = runSavedReconnect(snapshotConfig())
+	sshS.mu.Lock()
+	sshS.recovering = false
+	sshS.mu.Unlock()
+}
+
+func (s *sshState) isRecovering() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.recovering
 }
 
 func (s *sshState) close() {
@@ -119,6 +149,7 @@ func (s *sshState) close() {
 	}
 	s.client = nil
 	s.password = ""
+	s.recovering = false
 }
 
 // connectSSH dials the server. Host key is pinned on first use (TOFU) and
@@ -254,6 +285,7 @@ func connectSSHLocked(password, passphrase string) (fingerprint string, firstTim
 	sshS.password = password
 	sshS.lastError = ""
 	sshS.paused = false
+	sshS.recovering = false
 	sshS.mu.Unlock()
 	go keepAliveOn(sshS, client)
 	if password == "" && c.SSHKeyPath == "" && c.ManagedKey != "" {
@@ -265,9 +297,52 @@ func connectSSHLocked(password, passphrase string) (fingerprint string, firstTim
 	return fingerprint, firstTime, nil
 }
 
+// Heartbeat settings (OpenSSH ServerAliveInterval / ServerAliveCountMax style).
+// Tests shorten the durations and restore them afterwards.
+var (
+	sshHeartbeatMu        sync.RWMutex
+	sshHeartbeatInterval  = 15 * time.Second
+	sshHeartbeatTimeout   = 12 * time.Second
+	sshHeartbeatMaxMisses = 3
+)
+
+func heartbeatSettings() (time.Duration, time.Duration, int) {
+	sshHeartbeatMu.RLock()
+	defer sshHeartbeatMu.RUnlock()
+	return sshHeartbeatInterval, sshHeartbeatTimeout, sshHeartbeatMaxMisses
+}
+
 func keepAliveOn(st *sshState, c *ssh.Client) {
-	t := time.NewTicker(15 * time.Second)
+	interval, timeout, maxMisses := heartbeatSettings()
+	keepAliveLoop(st, c, interval, timeout, maxMisses)
+}
+
+// keepAliveLoop sends "keepalive@openssh.com" every interval. A heartbeat that
+// gets no answer within timeout counts as one miss; the connection is dropped
+// only after maxMisses misses in a row, and any answer resets the count. A hard
+// transport error (EOF, connection closed, ...) means the socket is already
+// dead, so the connection is dropped at once.
+//
+// At most one heartbeat is outstanding: while an unanswered one is still
+// pending, later ticks only count misses, so a stalled server cannot pile up
+// goroutines. Each pending SendRequest has a buffered result channel, so its
+// goroutine never blocks, and invalidate closes the client, which unblocks it.
+func keepAliveLoop(st *sshState, c *ssh.Client, interval, timeout time.Duration, maxMisses int) {
+	if maxMisses < 1 {
+		maxMisses = 1
+	}
+	t := time.NewTicker(interval)
 	defer t.Stop()
+	misses := 0
+	var pending chan error // result of an unanswered heartbeat, if any
+	timedOut := func() bool {
+		misses++
+		if misses < maxMisses {
+			return false
+		}
+		st.invalidate(c, fmt.Errorf("SSH heartbeat timed out %d times in a row; the network or server stopped responding", misses))
+		return true
+	}
 	for range t.C {
 		st.mu.Lock()
 		current := st.client == c
@@ -275,12 +350,28 @@ func keepAliveOn(st *sshState, c *ssh.Client) {
 		if !current {
 			return
 		}
+		if pending != nil {
+			select {
+			case err := <-pending:
+				pending = nil
+				if err != nil {
+					st.invalidate(c, fmt.Errorf("SSH heartbeat failed: %w", err))
+					return
+				}
+				misses = 0 // late answer: the connection is alive
+			default:
+				if timedOut() {
+					return
+				}
+				continue
+			}
+		}
 		done := make(chan error, 1)
 		go func() {
 			_, _, err := c.SendRequest("keepalive@openssh.com", true, nil)
 			done <- err
 		}()
-		timer := time.NewTimer(12 * time.Second)
+		timer := time.NewTimer(timeout)
 		select {
 		case err := <-done:
 			timer.Stop()
@@ -288,9 +379,12 @@ func keepAliveOn(st *sshState, c *ssh.Client) {
 				st.invalidate(c, fmt.Errorf("SSH heartbeat failed: %w", err))
 				return
 			}
+			misses = 0
 		case <-timer.C:
-			st.invalidate(c, errors.New("SSH heartbeat timed out; the network or server stopped responding"))
-			return
+			pending = done
+			if timedOut() {
+				return
+			}
 		}
 	}
 }
@@ -330,6 +424,9 @@ func autoReconnectPending(c *Config) bool {
 	if sshS.connected() || !autoReconnectPossible(c) {
 		return false
 	}
+	if sshS.isRecovering() || autoReconnectBusy.Load() {
+		return true // a saved-key attempt is running right now
+	}
 	lastErr, _ := sshS.diagnostic()
 	return lastErr == ""
 }
@@ -363,6 +460,23 @@ func kickSavedReconnect(c Config) bool {
 	}
 	go func() { _, _ = runSavedReconnect(c) }()
 	return true
+}
+
+// ensureSSHConnected makes sure the primary SSH session is up before an action
+// uses it. If it is down, it tries one saved-key reconnect first (never a
+// password; reconnectSavedSSH also refuses after a manual Disconnect), so an
+// action does not fail with "not connected" while Rover could reconnect itself.
+func ensureSSHConnected() error {
+	if sshS.connected() {
+		return nil
+	}
+	if err := reconnectSavedSSH(snapshotConfig()); err != nil {
+		return err
+	}
+	if !sshS.connected() {
+		return errNotConnected
+	}
+	return nil
 }
 
 // setKeyRemembered records (for the active server) whether Rover's key is
@@ -473,9 +587,13 @@ func (s *sshState) run(ctx context.Context, script string, out io.Writer) error 
 		}
 		return nil
 	case <-ctx.Done():
+		// The command timed out or its caller went away. Stop only this
+		// command's channel and keep the SSH connection: other commands and
+		// the heartbeat keep using it. If the socket is really dead, the
+		// heartbeat or the next NewSession detects and recovers it.
 		// Do not retry a command that may already have changed the server.
-		go func() { _ = sess.Signal(ssh.SIGTERM) }()
-		s.invalidate(client, fmt.Errorf("SSH command timed out or was cancelled: %w", ctx.Err()))
+		go func() { _ = sess.Signal(ssh.SIGTERM) }() // best effort, never blocks the caller
+		_ = sess.Close()                             // ends the channel; sess.Wait (buffered result) then returns
 		return ctx.Err()
 	}
 }
