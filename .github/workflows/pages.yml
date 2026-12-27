@@ -1,0 +1,38 @@
+name: pages
+# Publishes the static website in site/ to GitHub Pages.
+# Runs only on pushes to main that change site/ (or this file), and when
+# started by hand. It does not run tests, builds or releases, and does not
+# change the existing build and Release workflows.
+# Before the first deploy, set Settings > Pages > Build and deployment >
+# Source to "GitHub Actions".
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

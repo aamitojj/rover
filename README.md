@@ -178,6 +178,7 @@ command line or GitHub.
 
 ## Help, privacy and security
 
+* [Website](https://aamitojj.github.io/rover/): the public site, published from `site/` by `.github/workflows/pages.yml`
 * [FAQ](docs/FAQ.md): installing, SmartScreen, WebView2, updating, where settings live, resetting, SSH problems
 * [Support](SUPPORT.md): how to get help and report bugs
 * [Privacy policy](PRIVACY.md)

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rover Privacy Policy</title>
+<meta name="description" content="How Rover handles data: local storage, DPAPI encryption, third-party services and analytics.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site">
+  <div class="wrap nav">
+    <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34">Rover</a>
+    <nav class="links" aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="download.html">Download</a>
+      <a href="support.html">Support & FAQ</a>
+      <a href="privacy.html" aria-current="page">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a class="btn" href="https://github.com/aamitojj/rover/releases/latest">Download</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap doc">
+<h1 id="rover-privacy-policy">Rover Privacy Policy</h1>
+<p><strong>Effective date:</strong> 27 December 2026</p>
+<p>This policy explains what Rover does with data. Rover is a Windows desktop app that publishes websites to servers you control. It was checked against the Rover source code in this repository.</p>
+<h2 id="summary">Summary</h2>
+<ul><li>Rover runs on your PC. It has no Rover account and no server run by the developer.</li><li>Rover does not send usage data, crash reports, analytics or telemetry to the developer.</li><li>Secrets you save in Rover (API tokens, keys, passwords for connected services) are encrypted with Windows DPAPI and stored on your PC.</li><li>Rover contacts third-party services only when you connect them, use a feature that needs them, or when it checks for updates on GitHub.</li><li>If you turn on Rover Analytics for a website, visitor data is stored on your PC, not sent to the developer.</li></ul>
+<h2 id="who-is-responsible">Who is responsible</h2>
+<p>The developer of Rover is the maintainer of the GitHub repository <a href="https://github.com/aamitojj/rover">aamitojj/rover</a>. Because Rover does not send your data to the developer, the developer does not hold personal data about you or your website visitors.</p>
+<p>For websites you publish with Rover, <strong>you</strong> decide what those sites collect (for example through Rover Analytics or contact forms). You are responsible for telling your visitors about it and for following the privacy laws that apply to you.</p>
+<h2 id="data-stored-on-your-pc">Data stored on your PC</h2>
+<p>Rover keeps its data in these folders:</p>
+<table><thead><tr><th scope="col">Folder</th><th scope="col">Contents</th></tr></thead><tbody><tr><td><code>%APPDATA%\Rover</code></td><td>Settings (<code>config.json</code>), encrypted secrets, Rover's own SSH key, Rover Analytics data, contact form messages, Jiv chat history and task history</td></tr><tr><td><code>%LOCALAPPDATA%\Rover</code></td><td>The optional offline AI ("brain"), window data and <code>rover.log</code></td></tr><tr><td><code>Documents\Rover</code></td><td>Your project files, deploy history and local backups</td></tr></tbody></table>
+<p>Older versions used <code>%APPDATA%\Dilreet</code>, <code>%LOCALAPPDATA%\Dilreet</code>, <code>Documents\Dilreet</code> or <code>%APPDATA%\HostPanel</code>. Rover moves these on first start when it can. If a move fails, it keeps using the old folder.</p>
+<h3 id="secrets">Secrets</h3>
+<ul><li>API keys and tokens for connected services, OAuth tokens, Rover's own SSH key and the analytics privacy salt are encrypted with <strong>Windows DPAPI</strong>. DPAPI ties the encryption to your Windows user account, so another user on the same PC cannot decrypt them. On Linux and macOS development builds, they are stored in a file only your user can read instead.</li><li>SSH login passwords and key passphrases are kept in memory only while Rover runs. They are not saved to disk.</li><li>Secrets are never sent to the developer.</li></ul>
+<h2 id="third-party-services-rover-contacts">Third-party services Rover contacts</h2>
+<p>Rover talks to a third-party service only when you set it up or use a feature that needs it. What is sent depends on the action, and usually includes the credentials you saved for that service and the details of the request (for example a domain name, a project name or files to deploy). Each service handles data under its own privacy policy.</p>
+<table><thead><tr><th scope="col">Service</th><th scope="col">When</th><th scope="col">What is involved</th></tr></thead><tbody><tr><td>Your server (VPS or home server) over SSH</td><td>When you connect, deploy or manage sites</td><td>SSH login, commands, site files, logs</td></tr><tr><td>Coolify (on your server)</td><td>When you use the Coolify engine</td><td>API requests with your Coolify token. When you check for a Coolify update, Rover reads the public version list at <code>cdn.coollabs.io</code></td></tr><tr><td>GitHub, GitLab, Bitbucket, Azure DevOps, Netlify, Vercel</td><td>When you import a project or turn on auto-deploy from Git</td><td>Repository downloads and API requests, with your token if you added one</td></tr><tr><td>Cloudflare</td><td>When you use Cloudflare DNS, tunnels or "fully automatic" domains</td><td>API requests with your Cloudflare token. Tunnels download <code>cloudflared</code> from GitHub releases</td></tr><tr><td>DigitalOcean</td><td>When you sign in or use DigitalOcean</td><td>OAuth sign-in or API token, server and DNS requests</td></tr><tr><td>Other cloud hosts (for example Hetzner, Vultr, Linode, AWS, Google Cloud, Azure, Oracle, Scaleway, UpCloud, Contabo, Hostinger)</td><td>When you connect them in the Integration Centre</td><td>API requests with the credentials you saved</td></tr><tr><td>GoDaddy, Porkbun and other registrars</td><td>When you manage DNS</td><td>API requests with your registrar keys, or links that open the registrar's website</td></tr><tr><td>Supabase, Firebase</td><td>When you turn on optional metadata sync</td><td>Project names, domains, deploy information and a few settings. SSH private keys, tokens and other secrets are not synced</td></tr><tr><td>S3-compatible storage, Supabase Storage</td><td>When you choose a cloud backup destination</td><td>Backup ZIP files. Backups do not include secrets</td></tr><tr><td>Google Analytics (GA4), Search Console, AdSense</td><td>When you connect them to see reports</td><td>Read-only report requests (see Google section below)</td></tr><tr><td>AI providers</td><td>When you add an AI provider and accept its one-time consent</td><td>Your chat messages and, unless you switch it off, a summary of your app status (see AI section below)</td></tr><tr><td>Wikipedia, Europe PMC</td><td>When you use Jiv's research features</td><td>The search terms of the research request</td></tr><tr><td>GitHub releases (<code>api.github.com</code>, <code>github.com</code>)</td><td>Update checks and update downloads</td><td>See "Update checks" below</td></tr><tr><td>Hugging Face, GitHub (llama.cpp), Ollama</td><td>When you choose to download the offline AI or a local AI tool</td><td>The download request</td></tr><tr><td>Email (SMTP) server or webhook URL you configure</td><td>When you turn on alerts</td><td>Alert messages about your sites</td></tr></tbody></table>
+<p>Rover also looks up DNS records and checks whether your websites respond. These checks go to public DNS servers and to your own sites.</p>
+<h3 id="update-checks">Update checks</h3>
+<p>By default, Rover checks GitHub Releases for a new version about 45 seconds after it starts and then about once a day. You can also check by hand. The request goes to GitHub's public API and includes the usual connection details, such as your IP address and a <code>Rover/&lt;version&gt;</code> user agent. It does not include your settings, projects or secrets. You can turn automatic checks off in Settings → Updates, or set <code>ROVER_NO_UPDATE_CHECK=1</code>.</p>
+<h3 id="ai-providers">AI providers</h3>
+<p>Jiv, the helper in Rover, uses AI on your PC by default. A cloud AI provider is used only after you add its key and accept a one-time consent for that provider. Supported providers include OpenAI, Anthropic, Google Gemini, xAI, OpenRouter, Mistral, Groq and DeepSeek. You can also enter a <strong>custom OpenAI-compatible endpoint</strong>, including a server you run yourself. In that case your messages go to the address you entered.</p>
+<p>For cloud providers, Rover removes secrets from your messages and from the app status before sending, and removes IP addresses from the app status. You can switch off attaching the app status to cloud requests.</p>
+<h3 id="google-user-data">Google user data</h3>
+<p>If you use Google features, Rover may access Google data in these ways:</p>
+<ul><li><strong>Sign in with Google</strong> (OAuth, loopback with PKCE, using an OAuth client ID you create). The default scopes are <code>openid</code>, <code>email</code> and <code>profile</code>, which give Rover your basic profile (such as your email address and name). Access and refresh tokens are stored encrypted on your PC.</li><li><strong>Google Analytics (GA4):</strong> <code>https://www.googleapis.com/auth/analytics.readonly</code></li><li><strong>Google Search Console:</strong> <code>https://www.googleapis.com/auth/webmasters.readonly</code> for reports. Submitting a sitemap uses <code>https://www.googleapis.com/auth/webmasters</code>, which allows changes.</li><li><strong>Google AdSense:</strong> <code>https://www.googleapis.com/auth/adsense.readonly</code></li><li>You can also connect a Google <strong>service account</strong> JSON for these reports or for Google Cloud and Firebase hosting. A service account can use the scopes <code>cloud-platform</code>, <code>cloud-platform.read-only</code>, <code>firebase</code>, <code>datastore</code>, <code>firebase.database</code>, <code>identitytoolkit</code> and <code>devstorage.read_only</code>, depending on the feature.</li></ul>
+<p>Google data is requested directly from Google by Rover on your PC and shown to you in Rover. It is not sent to the developer. You can disconnect Google in Rover, and you can remove Rover's access at <a href="https://myaccount.google.com/permissions">Google Account permissions</a>.</p>
+<p><strong>Limited Use statement:</strong> Rover's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+<h2 id="rover-analytics-and-contact-forms-your-website-visitors">Rover Analytics and contact forms (your website visitors)</h2>
+<p>Rover Analytics is optional and first-party. It uses no cookies.</p>
+<ul><li>A small script on the site sends a request to <code>/__rover/e</code> with the page path, the referring page (without its query string), the screen size and the page load time.</li><li>Rover can also read the site's nginx access log.</li><li>Rover stores for each visit: the date, the project, the page path, the referrer, device and browser type, country (and region/city if available), page load time, and whether the visit looks like a bot.</li><li>The visitor's IP address is <strong>not stored</strong>. It is used only to make a daily code (a salted hash of the IP address and browser) to estimate unique visitors, and to look up a country. The country comes from Cloudflare's <code>CF-IPCountry</code> header or from a geolocation database you provide.</li><li>For sites hosted on this PC, the data is saved in <code>%APPDATA%\Rover\analytics</code>.</li><li>The analytics settings include a retention period (90 days by default).</li></ul>
+<p>If you enable contact forms, messages visitors send (name, email, subject and message) are saved in <code>%APPDATA%\Rover\contact-inbox</code>.</p>
+<p>None of this data is sent to the developer.</p>
+<h2 id="telemetry">Telemetry</h2>
+<p>Rover has no telemetry, crash reporting or usage tracking that reports to the developer. The only automatic network request Rover makes on its own is the update check to GitHub described above.</p>
+<h2 id="retention-and-deletion">Retention and deletion</h2>
+<ul><li>Data stays on your PC until you delete it or remove Rover's folders.</li><li>Uninstalling Rover removes the program, but <strong>keeps</strong> your settings (<code>%APPDATA%\Rover</code>) and projects (<code>Documents\Rover</code>). This is intentional, so reinstalling does not lose your work.</li><li>To delete everything, uninstall Rover and then delete:</li><li><code>%APPDATA%\Rover</code> (and <code>%APPDATA%\Dilreet</code> or <code>%APPDATA%\HostPanel</code> if they still exist)</li><li><code>%LOCALAPPDATA%\Rover</code> (and <code>%LOCALAPPDATA%\Dilreet</code> if it still exists)</li><li><code>Documents\Rover</code> (and <code>Documents\Dilreet</code> if it still exists), if you no longer need your project files</li><li>Disconnecting a service in Rover removes its saved credentials from Rover. To revoke access fully, also delete the token or app permission at that service.</li><li>Data stored on your servers or with third-party services (for example backups in S3 or synced metadata in Supabase) must be deleted there.</li></ul>
+<h2 id="children">Children</h2>
+<p>Rover is a tool for building and hosting websites and is not directed at children. The developer does not knowingly collect personal data from children.</p>
+<h2 id="your-rights-gdpr-india-dpdp-act-and-other-laws">Your rights (GDPR, India DPDP Act and other laws)</h2>
+<p>Depending on where you live, you may have rights to access, correct, delete or export your personal data, to withdraw consent, and to complain to a data protection authority. Because the developer does not receive or store your data, you can exercise these rights yourself by deleting or editing the data on your PC as described above. If you have questions, contact us as described below.</p>
+<p>If you run a website with Rover Analytics or contact forms, you are responsible for handling requests from your visitors about their data.</p>
+<h2 id="changes">Changes</h2>
+<p>If this policy changes, the new version will be published in this repository with a new effective date.</p>
+<h2 id="contact">Contact</h2>
+<ul><li>GitHub issues: <a href="https://github.com/aamitojj/rover/issues">https://github.com/aamitojj/rover/issues</a></li><li>Email: [contact email]</li></ul>
+<p>Please do not post passwords, tokens or private keys in a public issue.</p>
+</main>
+<footer class="site">
+  <div class="wrap">
+    <nav aria-label="Footer">
+      <a href="privacy.html">Privacy policy</a>
+      <a href="terms.html">Terms of use</a>
+      <a href="support.html">Support &amp; FAQ</a>
+      <a href="https://github.com/aamitojj/rover/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/aamitojj/rover">Source code on GitHub</a>
+    </nav>
+    <p>Rover is beta software. Contact: <a href="https://github.com/aamitojj/rover/issues">GitHub issues</a> or [contact email].</p>
+  </div>
+</footer>
+</body>
+</html>
