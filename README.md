@@ -175,6 +175,15 @@ command line or GitHub.
 
 ---
 
+
+## Help, privacy and security
+
+* [FAQ](docs/FAQ.md): installing, SmartScreen, WebView2, updating, where settings live, resetting, SSH problems
+* [Support](SUPPORT.md): how to get help and report bugs
+* [Privacy policy](PRIVACY.md)
+* [Terms of use](TERMS.md)
+* [Security policy](SECURITY.md): how to report a vulnerability
+
 ## Quick start
 
 1. Install with `Rover-Setup-0.3.0.exe` (or just run `rover.exe`). Windows
